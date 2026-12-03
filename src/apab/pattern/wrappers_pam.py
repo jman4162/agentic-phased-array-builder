@@ -100,7 +100,11 @@ def _hemisphere_pattern(
     u, v = sin_t * np.cos(phi_grid), sin_t * np.sin(phi_grid)
     af = np.abs(_array_factor(geom.x, geom.y, weights, k, u, v))
     peak = float(af.max())
-    pattern_db = pa.linear_to_db((af / peak) ** 2) if peak > 0 else np.zeros_like(af)
+    pattern_db = (
+        np.asarray(pa.linear_to_db((af / peak) ** 2), dtype=float)
+        if peak > 0
+        else np.zeros_like(af)
+    )
     return theta_1d, phi_1d, pattern_db, peak
 
 
@@ -160,7 +164,7 @@ class PAMPatternEngine:
             Steering direction in degrees.
         """
         k = wavenumber(freq_hz)
-        return pa.steering_vector(k, geom.x, geom.y, theta0, phi0, z=geom.z)  # type: ignore[no-any-return]
+        return np.asarray(pa.steering_vector(k, geom.x, geom.y, theta0, phi0, z=geom.z))
 
     def apply_taper(self, spec: ArraySpec) -> np.ndarray:
         """Return a real-valued amplitude taper for the given :class:`ArraySpec`.
@@ -264,7 +268,9 @@ class PAMPatternEngine:
             peak = float(cut.max())
             if peak <= 0:
                 continue
-            level = _sidelobe_level(pa.linear_to_db((cut / peak) ** 2))
+            level = _sidelobe_level(
+                np.asarray(pa.linear_to_db((cut / peak) ** 2), dtype=float)
+            )
             if level is not None:
                 levels.append(level)
         return max(levels) if levels else None
