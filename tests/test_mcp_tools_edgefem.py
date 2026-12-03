@@ -35,8 +35,8 @@ def _mock_adapter():
         [0.9 + 0.01j, 0.8 + 0.02j, 0.85 + 0.01j],
     )
 
-    # Mock export_touchstone
-    adapter.export_touchstone.return_value = None
+    # Mock export_touchstone: returns the path it wrote
+    adapter.export_touchstone.side_effect = lambda path, *a, **k: path
 
     return adapter
 

@@ -21,10 +21,7 @@ def cmd_report(args: argparse.Namespace) -> None:
 
     builder = ReportBuilder(run_dir)
 
-    if args.format == "markdown":
-        report = builder.build_markdown()
-        out_path = run_dir / "report.md"
-        out_path.write_text(report)
-        print(f"[apab report] Markdown report written to: {out_path}")
-    else:
-        print("[apab report] HTML reports are deferred to v0.3.")
+    report = builder.build_markdown()
+    out_path = run_dir / "report.md"
+    out_path.write_text(report)
+    print(f"[apab report] Markdown report written to: {out_path}")

@@ -213,3 +213,40 @@ class TestRunnerEvaluate:
         status, reason = runner.evaluate({"eirp_dbw": 40.0, "cost_usd": 15000})
         assert status == "discard"
         assert "cost_usd" in reason
+
+
+class TestRunExperimentBundle:
+    def test_writes_audit_and_manifest(self, tmp_path):
+        import json
+
+        from apab.agent.orchestrator import AgentOrchestrator
+        from apab.core.schemas import ProjectConfig, ProjectMeta
+        from apab.optimize.protocol import ResearchProtocol
+        from apab.optimize.runner import OptimizeRunner
+
+        replies = iter([
+            {"role": "assistant", "content": None, "tool_calls": [{
+                "name": "system_evaluate",
+                "arguments": {"nx": 8, "ny": 8, "dx_m": 0.005, "dy_m": 0.005, "freq_hz": 28e9,
+                              "tx_power_w_per_elem": 1.0, "bandwidth_hz": 100e6,
+                              "range_m": 10e3},
+            }]},
+            {"role": "assistant", "content": "baseline", "tool_calls": None},
+        ])
+        provider = MagicMock()
+        provider.name = "fake"
+        provider.last_usage = None
+        provider.chat.side_effect = lambda **kw: next(replies)
+
+        cfg = ProjectConfig(project=ProjectMeta(name="o", workspace=str(tmp_path / "ws")))
+        orch = AgentOrchestrator(cfg, provider=provider)
+        tracker = ResultsTracker(tmp_path / "results.tsv")
+        runner = OptimizeRunner(orch, ResearchProtocol(), tracker, 1)
+
+        metrics, _ = runner.run_experiment("go")
+
+        run_dir = orch._run_ctx.run_dir
+        audit = json.loads((run_dir / "audit.json").read_text())
+        assert [e["tool"] for e in audit] == ["system_evaluate"]
+        assert json.loads((run_dir / "manifest.json").read_text())["run_id"] == run_dir.name
+        assert "eirp_dbw" in metrics

@@ -107,7 +107,7 @@ class TestBuildCell:
         """_build_cell should instantiate UnitCellDesign with lattice/substrate params."""
         with patch("edgefem.designs.UnitCellDesign", return_value=mock_design) as mock_cls:
             adapter = EdgeFEMAdapter()
-            design = adapter._build_cell(unit_cell_spec)
+            design = adapter._build_cell(unit_cell_spec, design_freq=28e9)
 
             mock_cls.assert_called_once_with(
                 period_x=0.005,
@@ -129,7 +129,7 @@ class TestBuildCell:
         """Settings 'mesh_quality' should map to the correct density."""
         with patch("edgefem.designs.UnitCellDesign", return_value=mock_design):
             adapter = EdgeFEMAdapter(settings={"mesh_quality": "fine"})
-            adapter._build_cell(unit_cell_spec)
+            adapter._build_cell(unit_cell_spec, design_freq=28e9)
 
         call_kwargs = mock_design.generate_mesh.call_args
         assert call_kwargs is not None
@@ -237,13 +237,16 @@ class TestRunFullSweep:
 
 
 class TestExportTouchstone:
-    def test_delegates_to_edgefem(self) -> None:
-        with patch("edgefem.designs.UnitCellDesign") as mock_cls:
-            adapter = EdgeFEMAdapter()
-            freqs = [1e9, 2e9]
-            r_arr = [0.1, 0.2]
-            adapter.export_touchstone("out.s1p", freqs, r_arr)
-            mock_cls.export_touchstone.assert_called_once_with("out.s1p", freqs, r_arr, None)
+    def test_writes_touchstone_without_edgefem(self, tmp_path) -> None:  # noqa: ANN001
+        # EdgeFEM's own export_touchstone is an instance method that needs a
+        # meshed design; the adapter writes the file itself.
+        from apab.emtool.importers import import_touchstone
+
+        adapter = EdgeFEMAdapter()
+        written = adapter.export_touchstone(str(tmp_path / "out.s1p"), [1e9, 2e9], [0.1, 0.2])
+        data = import_touchstone(written)
+        assert data["n_ports"] == 1
+        assert data["s_params"][1][0, 0] == pytest.approx(0.2)
 
 
 class TestRadiationPattern:

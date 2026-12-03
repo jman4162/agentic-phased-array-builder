@@ -5,6 +5,188 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-03
+
+Correctness release. apab 0.5.2 and earlier computed array directivity and
+sidelobe level wrongly, ignored the amplitude taper in the system model,
+and could not complete a tool-using session with any remote LLM provider.
+Results from those versions should be recomputed.
+
+### Fixed
+- **Array directivity** was computed from the pattern in dB where
+  phased-array-modeling expects amplitude. An 8x8 array at 5 mm spacing and
+  28 GHz reported 11.38 dBi (correct: 22.03 dBi), a 64x64 array 9.31 dBi
+  (exact: 40.46 dBi; 0.6.0 gives 40.39 dBi), and directivity rose with scan
+  angle (11.4, 13.1, 13.9 dBi at 0, 30, 60 deg; correct 22.03, 21.48,
+  19.11 dBi). Affects `pattern_compute`, `pattern_plot_3d`,
+  `pattern_multi_beam`, `pattern_null_steer` and `coupled_pattern`.
+  Directivity is integrated over the forward hemisphere, the convention
+  `system_evaluate` uses; the two tools now agree within 0.5 dB on the same
+  array. The peak of a steered beam is evaluated at the beam direction; the
+  largest sample of the 0.5 x 1 deg grid understated beams that fall
+  between samples (by 0.3 dB at 48x48)
+- **Sidelobe level** ended the main lobe at its -3 dB points, so it reported
+  about -3.6 dB for every taper, and `full_pattern` returned the lower of
+  its two cuts. The main lobe now ends at its first nulls, and the level is
+  the highest sidelobe on two cuts through the beam along the array axes,
+  which for these separable tapers is the highest sidelobe of the pattern
+  wherever the beam points: -12.80 dB for a uniform 8x8 array, -28.3 dB
+  with a 30 dB Taylor taper
+- **The H-plane cut went through broadside, not the beam**, and was
+  normalised to its own peak. For a steered beam the cut plot showed a
+  0 dB lobe the pattern does not have, and for a beam off the array axes
+  the H-plane beamwidth was wrong (10.8 deg instead of 13.9 deg for 8x8 at
+  theta 30, phi 45 deg). The H-plane cut now follows the great circle
+  through the beam, plotted by angle from the beam
+- **Coupled pattern** used the reflected waves `S a` as radiating weights;
+  with no coupling (S = 0) it returned an all-zero pattern. It now uses
+  `(I - S) a` (minimum-scattering elements), checks the shapes of S and the
+  excitation, and warns when S is not passive or not reciprocal
+- **`system_evaluate` ignored `taper`** and accepted any string. The taper
+  now reaches phased-array-systems' taper model and must be one of
+  `uniform`, `taylor`, `chebyshev`, `hamming`, `cosine`, `gaussian`. A
+  Taylor request on the 8x8 comms example now carries 1.38 dB of taper loss
+  (EIRP 28.79 dBW instead of 30.16 dBW). Every arm of the tool-surface
+  ablation had this fault; the new task `comms_taylor_eirp` covers it
+- `pattern_multi_beam` and `pattern_null_steer` ignored `taper`
+- `PAMPatternEngine.full_pattern` ignored `spec.steer`, so the README
+  quickstart's 15 deg steer did nothing. `theta0`/`phi0` now default to it
+- **Two-port Touchstone import swapped S12 and S21.** Touchstone v1 stores
+  2-port data as N11 N21 N12 N22; the importer read it row-major, so an
+  amplifier's gain landed in S12. Files with three or more ports were read
+  correctly
+- Pattern-cut plots (`pattern_plot_cuts`, `plot_quicklook`) converted
+  angles that were already in degrees, so the theta axis spanned about
+  +/-5157 deg. The quicklook layout axes were labelled in wavelengths but
+  plotted in metres
+- **EdgeFEM tools**: `edgefem_export_touchstone` always failed (it called an
+  instance method on the class); `edgefem_run_unit_cell` returned no
+  reflection data; the mesh was sized for 10 GHz whatever the band; the
+  export path skipped the H/V to TE/TM mapping. The run tool now returns
+  |R|, the phase of R and |T| per frequency, the mesh is sized for the sweep
+  centre, apab writes the Touchstone file itself, and edgefem 1.0.0's
+  periodic-boundary failure comes back as a readable error
+- **Remote LLM providers failed on the second turn** of any session that
+  called a tool: the orchestrator kept no tool-call ids and sent its
+  internal message format to OpenAI, OpenAI-compatible, Anthropic and Gemini
+  endpoints unconverted. Tool-call ids are now kept and each provider
+  converts the history to its API's format. These providers were also sent
+  Ollama's default `base_url` (`http://localhost:11434`); they now get
+  `llm.base_url` only when it was changed from that default
+- **Gemini also failed on the first turn**: google-generativeai rejected 17
+  of the 18 tool declarations (`title`, `default`, numeric bounds and
+  `anyOf` are not Gemini schema fields), and nested arguments came back as
+  proto objects that could not be serialised. Declarations now use only
+  Gemini's fields, with bounds moved into the descriptions
+- **Two-port Touchstone files with noise parameters**: the noise block was
+  read as more S-parameter points (an amplifier file gained a point with
+  |S21| = 45). Parsing stops where the frequency stops increasing, as
+  Touchstone v1 specifies
+- **Workspace regressions from 0.5.2**:
+  - `apab mcp serve` without a config wrote to `<cwd>/workspace`, which is
+    `/workspace` when Claude Desktop starts the server, so every write
+    failed. It now uses `$APAB_WORKSPACE`, else a per-user directory
+    (`~/Library/Application Support/apab/workspace` on macOS,
+    `$XDG_DATA_HOME/apab/workspace` on Linux). With a config, a relative
+    `project.workspace` resolves against the config file's directory. The
+    startup line, which names the workspace, now goes to stderr; on stdout
+    it was mixed into the stdio transport's JSON-RPC stream
+  - The default `workspace="./workspace"` argument of `io_save_hdf5`,
+    `compare_sim_measured` and `project_init` was rejected whenever the
+    workspace was anywhere other than `<cwd>/workspace`
+  - A file a tool wrote under a bare name (into the run's `artifacts/`)
+    could not be read back by that name
+  - The LangGraph pipeline did not set the workspace, so its plot step
+    failed unless the caller had set one
+  - The workspace was a process-wide global that a run never cleared;
+    later code in the same process, and other threads, saw the last run's
+    directory
+  - Ollama `ping()` did not send the API key and raised on an HTTP error
+    status instead of reporting it
+- `audit.json` accumulated the tool calls of every earlier session run by
+  the same orchestrator; `apab optimize` and the LangGraph pipeline wrote no
+  audit log at all
+- `apab report` looked for artifacts in `<run>/patterns/` and similar
+  instead of `<run>/artifacts/patterns/`, so reports on real runs listed no
+  plots. Reports still have no pattern or system metrics (see Known issues)
+
+### Changed
+- Read tools (`io_import_touchstone`, `emtool_import_results`,
+  `project_validate`, `compare_sim_measured`) open files only inside the
+  workspace. Relative paths are looked up in the run's `artifacts/` first,
+  then the workspace root; copy outside files in before importing them
+- A `workspace` argument of `""`, `"."` or `"./workspace"` means the
+  session workspace; other relative values are directories under it
+- Pattern and plot tools validate inputs (1 <= nx, ny <= 64, spacing and
+  frequency > 0, 0 <= theta0 < 90 deg, a known taper) and return a
+  `warnings` list: grating lobes in visible space, steering past 70 deg.
+  Patterns are evaluated in blocks: a 64x64 array takes about 3.5 s and
+  200 MB, where one 48x48 call used to need 7.6 GB
+- `project_init` refuses to overwrite an existing `apab.yaml`
+- `edgefem_run_unit_cell` returns `freq_hz`, `r_mag`, `r_phase_deg`, `t_mag`,
+  `scan_deg` and `polarization`; the empty `scan_points` and `metadata`
+  keys are gone. The EdgeFEM tool descriptions say the tools are
+  experimental
+- Pattern cuts use at least 20 samples per half-power beamwidth (0.5 deg
+  spacing at most), so sidelobe level and beamwidth are resolved for large
+  arrays: a uniform 64x64 array read -14.0 dB on the fixed 0.5 deg cut,
+  against -13.26 dB from theory
+- Gemini receives each tool's schema reduced to Gemini's fields; a numeric
+  bound or integer choice list is appended to the parameter description
+- `apab report --format html` is removed; it printed a "deferred" message
+- `set_output_context` stores the workspace in a `ContextVar` and returns a
+  token for `reset_output_context`
+
+### Added
+- `tests/test_physics_reference.py`: directivity against the exact
+  isotropic sum and 4*pi*A/lambda^2, sidelobe level against the uniform and
+  Taylor values, beamwidth against 0.886 lambda/(N d), coupled pattern with
+  S = 0 against the uncoupled pattern, taper effect in `system_evaluate`
+- `tests/test_provider_contract.py`: a two-turn tool session through each
+  provider against a fake client that enforces that API's message rules
+- `apab.emtool.importers.write_touchstone`; `apab.core.workspace`:
+  `resolve_input_path`, `output_context`, `reset_output_context`,
+  `user_data_root`; `AgentOrchestrator.end_session`;
+  `PAMPatternEngine.pattern_cuts`; `apab.pattern.wrappers_pam.pattern_warnings`
+- Golden evals have two-sided directivity and sidelobe bounds from array
+  theory (the 8x8 task's floor was 10 dBi, which the wrong value passed)
+- Ablation harness: `anthropic:<model>` provider kind in
+  `evals/ablation/run_ablation.py`
+
+### Documentation
+- README: the tool count (18), what the tools compute today (coupling comes
+  from a supplied S-matrix; EdgeFEM results do not reach the pattern),
+  EdgeFEM marked experimental, tracing described as opt-in, example 09
+  listed, where `apab mcp serve` keeps files
+- `examples/e2e_ollama_demo.md` re-recorded with qwen3.5:9b on 0.6.0
+- `examples/case_study_paper.tex` and `examples/awpl_letter.tex` are marked
+  superseded (watermark and a notice on page 1): their directivity,
+  sidelobe and coupled-pattern values came from the faults above.
+  `examples/case_study_paper.pdf` is rebuilt with the notice; its numbers
+  are unchanged
+- The README and docs demo image is a new recording of a qwen3.5:9b session
+  on 0.6.0; the old image showed 10.43 dBi and a -3.81 dB sidelobe level
+- Example 02 builds a reciprocal, passive S-matrix from grid neighbours; it
+  paired elements by flattened index (joining row ends) with random phases
+
+### Known issues
+- edgefem 1.0.0 still fails to mesh periodic boundaries for unit cells
+  ("Could not find matching slave edge"), so the EdgeFEM tools and example
+  06 cannot produce results
+- `apab report` has no pattern or system metrics: no tool saves the JSON
+  files its metric sections read, so a report lists the run's plots only
+- Gemini receives free-form object parameters (`system_trade_study`
+  variables and requirements) as objects without properties; this builds
+  with google-generativeai 0.8.6 but has not been tried against the live
+  API
+- `system_trade_study` describes `variables` only as
+  `[{name, type, low, high}]`; the accepted types (`int`, `float`,
+  `categorical`) appear only in the validation error. In live runs Claude
+  Haiku 5.5 sent `type: "integer"` on its first call in 9 of 10 sessions
+- `system_evaluate` returns `max_safe_spacing_lambda` without the scan
+  limit it was computed for (`scan_limit_deg`, 60 deg by default), and a
+  model read it as the limit for the requested scan angle
+
 ## [0.5.2] - 2026-10-07
 
 ### Added

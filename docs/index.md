@@ -14,7 +14,7 @@ array patterns, and system-level link metrics. It runs local-first on
 reproducible bundle with an audit log, provenance manifest, and
 OpenTelemetry trace.
 
-![apab run: the agent computes an 8x8 pattern, evaluates the link, and writes an audited run bundle](assets/demo.svg)
+![Recorded agent session (qwen3.5:9b on Ollama): the agent computes an 8x8 Taylor-tapered pattern, evaluates a 500 m link, and writes an audited run bundle](assets/demo.svg)
 
 ## Install
 
@@ -26,8 +26,9 @@ pip install "apab[observability]"     # + OpenTelemetry tracing
 
 ## What APAB is
 
-- **17 MCP tools** for unit-cell simulation (EdgeFEM), array patterns,
-  system trades, import/export, and plotting
+- **18 MCP tools** for array patterns, system link budgets and trades,
+  Touchstone import, sim-versus-measurement comparison, plotting, and
+  experimental EdgeFEM unit-cell runs
 - **An agent orchestrator** that plans and executes designs from
   natural-language requests
 - **A recorded workflow**: tool calls, token usage, config hashes, and

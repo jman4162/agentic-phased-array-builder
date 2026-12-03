@@ -28,7 +28,9 @@ async def compare_sim_measured(
         str, Field(description="Measured Touchstone file; requires a .meta.yaml sidecar")
     ],
     run_id: Annotated[str, Field(description="Run ID for the report artifact")],
-    workspace: Annotated[str, Field(description="Workspace root")] = "./workspace",
+    workspace: Annotated[
+        str, Field(description="Workspace directory; empty means the session workspace")
+    ] = "",
     port: Annotated[int, Field(description="Reflection port to compare (0-based)")] = 0,
 ) -> dict[str, Any]:
     """Compare |S_ii| in dB between a simulation and a measurement.
@@ -41,13 +43,19 @@ async def compare_sim_measured(
     try:
         import numpy as np
 
-        from apab.core.workspace import resolve_workspace_arg, validate_path_within
+        from apab.core.workspace import (
+            resolve_input_path,
+            resolve_workspace_arg,
+            validate_path_within,
+        )
         from apab.emtool.importers import import_touchstone, load_provenance
 
-        provenance = load_provenance(measured_path)
+        sim_file = resolve_input_path(sim_path)
+        meas_file = resolve_input_path(measured_path)
+        provenance = load_provenance(meas_file)
 
-        sim = import_touchstone(sim_path)
-        meas = import_touchstone(measured_path)
+        sim = import_touchstone(sim_file)
+        meas = import_touchstone(meas_file)
         if port >= sim["n_ports"] or port >= meas["n_ports"]:
             return {
                 "error": f"port {port} out of range (sim {sim['n_ports']}, "

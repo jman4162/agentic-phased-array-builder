@@ -323,3 +323,29 @@ class TestRedactionModes:
             for record in caplog.records:
                 if "apab.agent.orchestrator" in record.name:
                     assert "secret" not in record.message
+
+
+class TestAuditPerSession:
+    def _call(self, name: str) -> dict:
+        return {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [{"name": name, "arguments": {"nx": 2, "ny": 2, "dx_m": 0.005,
+                                                       "dy_m": 0.005, "freq_hz": 28e9}}],
+        }
+
+    def test_second_session_audit_has_only_its_calls(self, config):
+        import json
+
+        provider = FakeProvider([
+            self._call("pattern_compute"),
+            {"role": "assistant", "content": "one", "tool_calls": None},
+            self._call("system_evaluate"),
+            {"role": "assistant", "content": "two", "tool_calls": None},
+        ])
+        orch = AgentOrchestrator(config, provider=provider)
+        orch.run_to_completion("first", max_turns=3)
+        orch.run_to_completion("second", max_turns=3)
+
+        audit = json.loads((orch._run_ctx.run_dir / "audit.json").read_text())
+        assert [e["tool"] for e in audit] == ["system_evaluate"]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import contextvars
 import json
 import logging
 from datetime import datetime, timezone
@@ -83,9 +84,11 @@ class ToolDispatcher:
                 loop = None
 
             if loop and loop.is_running():
-                # We're inside an async context — use the shared executor
+                # We're inside an async context — use the shared executor,
+                # carrying this context (output root, trace) to the worker.
+                ctx = contextvars.copy_context()
                 result = _executor.submit(
-                    asyncio.run, tool.run(arguments)
+                    ctx.run, asyncio.run, tool.run(arguments)
                 ).result()
             else:
                 result = asyncio.run(tool.run(arguments))
@@ -147,6 +150,10 @@ class ToolDispatcher:
     def audit_log(self) -> list[dict[str, Any]]:
         """Return a copy of the audit log."""
         return list(self._audit_log)
+
+    def clear_audit_log(self) -> None:
+        """Forget earlier calls; each run's audit.json holds only its own."""
+        self._audit_log.clear()
 
 
 def _summarise(result: Any, max_len: int = 200) -> str:

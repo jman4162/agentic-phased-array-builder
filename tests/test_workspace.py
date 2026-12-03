@@ -122,6 +122,17 @@ class TestProjectInit:
         assert (tmp_path / "proj" / "apab.yaml").exists()
         assert not (tmp_path.parent / "apab.yaml").exists()
 
+    async def test_existing_config_not_overwritten(self, tmp_path):
+        # workspace="" is the session root, which may hold the server's own config.
+        from apab.mcp.tools_io import project_init
+
+        existing = tmp_path / "apab.yaml"
+        existing.write_text("project:\n  name: server_config\n")
+        result = await project_init(name="demo")
+        assert result["status"] == "failed"
+        assert "already exists" in result["error"]
+        assert existing.read_text() == "project:\n  name: server_config\n"
+
     async def test_workspace_outside_root_refused(self, tmp_path):
         from apab.mcp.tools_io import project_init
 

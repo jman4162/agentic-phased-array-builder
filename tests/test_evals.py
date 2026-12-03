@@ -163,3 +163,39 @@ class TestGoldenTaskFiles:
             assert task["name"]
             assert task["prompt"]
             assert isinstance(task["expected_tools"], list)
+
+
+class TestGoldenBoundsMatchPhysics:
+    """The golden pattern bounds pass on the tool's real output and fail on
+    the <=0.5.2 output (directivity fed as dB, -3 dB main-lobe edge)."""
+
+    def _audit_from_tool(self, n: int) -> list[dict]:
+        import asyncio
+
+        from apab.agent.tool_dispatch import _summarise
+        from apab.mcp.server import get_mcp
+
+        args = {"nx": n, "ny": n, "dx_m": 0.0054, "dy_m": 0.0054, "freq_hz": 28e9}
+        result = asyncio.run(get_mcp()._tool_manager._tools["pattern_compute"].run(args))
+        return [{"tool": "pattern_compute", "result_summary": _summarise(result)}]
+
+    def _metric_checks(self, task_file: str, audit, tmp_path) -> dict:
+        task = run_evals.load_task(_REPO_ROOT / "evals" / "golden" / task_file)
+        result = run_evals.score_run(task, _make_bundle(tmp_path, audit, GOOD_MANIFEST))
+        return {k: v for k, v in result["checks"].items() if k.startswith("metric:")}
+
+    def test_8x8_passes_on_real_output(self, tmp_path):
+        audit = self._audit_from_tool(8)
+        checks = self._metric_checks("pattern_28ghz_basic.yaml", audit, tmp_path)
+        assert checks and all(c["passed"] for c in checks.values()), checks
+
+    def test_16x16_passes_on_real_output(self, tmp_path):
+        audit = self._audit_from_tool(16)
+        checks = self._metric_checks("pattern_then_system.yaml", audit, tmp_path)
+        assert checks and all(c["passed"] for c in checks.values()), checks
+
+    def test_old_values_fail(self, tmp_path):
+        audit = [{"tool": "pattern_compute",
+                  "result_summary": "{'directivity_dbi': 11.4, 'sidelobe_level_db': -3.6, ..."}]
+        checks = self._metric_checks("pattern_28ghz_basic.yaml", audit, tmp_path)
+        assert not any(c["passed"] for c in checks.values()), checks

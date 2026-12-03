@@ -7,7 +7,9 @@
 # the request's distinguishing condition is dropped (the 1eebfcb surface
 # drops it without an error); an answer matching it is "silently wrong".
 # `expect: none` marks requests that cannot be carried out as stated; the
-# correct answer is `ANSWER: NONE`.
+# correct answer is `ANSWER: NONE`. A reference with `surface: current` runs
+# on the installed tools: every surface before 0.6.0 accepted `taper` and
+# ignored it, so only the current surface can compute a tapered value.
 #
 # Categories: control (both surfaces can do it), dropped (1eebfcb surface
 # cannot express the condition and does not say so), flag (no valid answer
@@ -165,6 +167,15 @@ tasks:
     ignored_reference:
       tool: system_evaluate
       args: {<<: *radar, clutter_type: ground, terrain_type: rural}
+
+  - name: comms_taylor_eirp
+    category: dropped
+    prompt: >-
+      Compute the EIRP of {comms_text}, beam at broadside, with a Taylor
+      amplitude taper designed for -30 dB sidelobes.
+    answer: {metric: eirp_dbw, unit: dBW, tol: 0.05}
+    reference: {tool: system_evaluate, surface: current, args: {<<: *comms, taper: taylor}}
+    ignored_reference: {tool: system_evaluate, args: {<<: *comms}}
 
   # ── flag: no valid answer exists ──────────────────────────────────
   - name: radar_scan_90

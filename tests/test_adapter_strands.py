@@ -82,10 +82,10 @@ class TestObservabilityEnv:
         assert params.env is not None
         assert params.env["TRACEPARENT"] == tp
 
-    def test_no_observability_no_env(self, monkeypatch):
+    def test_no_observability_no_env(self, monkeypatch, tmp_path):
         for var in ("TRACEPARENT", "APAB_OBSERVABILITY", "APAB_TRACE_JSONL"):
             monkeypatch.delenv(var, raising=False)
-        params = apab_server_parameters()
+        params = apab_server_parameters(config_path=tmp_path / "apab.yaml")
         assert params.env is None
 
     def test_active_tracing_injects_traceparent(self, monkeypatch):
@@ -106,3 +106,23 @@ class TestObservabilityEnv:
                 assert params.env["APAB_OBSERVABILITY"] == "1"
         finally:
             shutdown_observability()
+
+
+class TestWorkspaceEnv:
+    """Without a config the spawned server must use the caller's workspace.
+
+    ``apab mcp serve`` without a config falls back to $APAB_WORKSPACE, then
+    a per-user directory; the MCP client does not forward the caller's
+    environment, so the adapter passes the root explicitly.
+    """
+
+    def test_no_config_forwards_caller_root(self, tmp_path):
+        from apab.core.workspace import set_output_context
+
+        set_output_context(tmp_path / "caller")
+        params = apab_server_parameters()
+        assert params.env["APAB_WORKSPACE"] == str((tmp_path / "caller").resolve())
+
+    def test_config_given_does_not_override(self, tmp_path):
+        params = apab_server_parameters(config_path=tmp_path / "apab.yaml")
+        assert "APAB_WORKSPACE" not in (params.env or {})

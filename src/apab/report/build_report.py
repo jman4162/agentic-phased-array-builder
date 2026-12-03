@@ -19,6 +19,8 @@ class ReportBuilder:
 
     def __init__(self, run_dir: Path) -> None:
         self.run_dir = Path(run_dir)
+        # Same layout as RunContext: <run_dir>/artifacts/<kind>/...
+        self.artifacts_dir = self.run_dir / "artifacts"
         self._manifest: dict[str, Any] | None = None
 
     def _load_manifest(self) -> dict[str, Any]:
@@ -34,8 +36,8 @@ class ReportBuilder:
         return self._manifest
 
     def _load_json_artifact(self, *parts: str) -> dict[str, Any] | None:
-        """Load a JSON artifact from the run directory."""
-        path = self.run_dir.joinpath(*parts)
+        """Load a JSON artifact from the run's artifacts directory."""
+        path = self.artifacts_dir.joinpath(*parts)
         if path.exists():
             try:
                 result: dict[str, Any] = json.loads(path.read_text())
@@ -45,8 +47,8 @@ class ReportBuilder:
         return None
 
     def _list_artifacts(self, subdir: str, suffix: str = "") -> list[Path]:
-        """List artifact files in a subdirectory."""
-        d = self.run_dir / subdir
+        """List artifact files in a subdirectory of the artifacts directory."""
+        d = self.artifacts_dir / subdir if subdir else self.artifacts_dir
         if not d.exists():
             return []
         files = sorted(d.iterdir())
@@ -125,7 +127,8 @@ class ReportBuilder:
                     sections.append("")
 
         # Pattern plots
-        plot_files = self._list_artifacts("plots", ".png")
+        # Tools given a bare filename write straight into artifacts/.
+        plot_files = self._list_artifacts("plots", ".png") + self._list_artifacts("", ".png")
         if plot_files:
             has_content = True
             sections.append("## Plots\n")

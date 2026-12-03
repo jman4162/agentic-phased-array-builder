@@ -58,7 +58,8 @@ class AnthropicProvider:
     ) -> dict[str, Any]:
         """Send a chat request to Anthropic and return a normalised response."""
         # Anthropic requires system prompt as a separate parameter.
-        system_text, api_messages = _extract_system(messages)
+        system_text, rest = _extract_system(messages)
+        api_messages = to_anthropic_messages(rest)
 
         call_kwargs: dict[str, Any] = {
             "model": self._model,
@@ -96,6 +97,52 @@ def _extract_system(
     return system_text, api_messages
 
 
+def to_anthropic_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Convert the orchestrator's (non-system) messages to Messages API format.
+
+    Assistant tool calls become ``tool_use`` blocks; tool results become
+    ``tool_result`` blocks in a user turn, with consecutive results merged
+    into one turn as the API expects.
+    """
+    out: list[dict[str, Any]] = []
+    for msg in messages:
+        role = msg.get("role")
+        content = msg.get("content")
+        if role == "assistant":
+            blocks: list[dict[str, Any]] = []
+            if content:
+                blocks.append({"type": "text", "text": content})
+            for tc in msg.get("tool_calls") or []:
+                blocks.append({
+                    "type": "tool_use",
+                    "id": tc["id"],
+                    "name": tc["name"],
+                    "input": tc.get("arguments") or {},
+                })
+            if not blocks:
+                blocks = [{"type": "text", "text": "(no content)"}]
+            out.append({"role": "assistant", "content": blocks})
+        elif role == "tool":
+            block = {
+                "type": "tool_result",
+                "tool_use_id": msg.get("tool_call_id"),
+                "content": content or "",
+            }
+            prev = out[-1] if out else None
+            if (
+                prev is not None
+                and prev["role"] == "user"
+                and isinstance(prev["content"], list)
+                and all(b.get("type") == "tool_result" for b in prev["content"])
+            ):
+                prev["content"].append(block)
+            else:
+                out.append({"role": "user", "content": [block]})
+        else:
+            out.append({"role": "user", "content": content or "(empty)"})
+    return out
+
+
 def _convert_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Convert MCP-style tool schemas to Anthropic's tool format.
 
@@ -123,6 +170,7 @@ def _normalise_response(response: Any) -> dict[str, Any]:
             text_parts.append(block.text)
         elif block.type == "tool_use":
             tool_calls.append({
+                "id": getattr(block, "id", None),
                 "name": block.name,
                 "arguments": block.input if isinstance(block.input, dict) else {},
             })

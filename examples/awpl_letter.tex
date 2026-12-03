@@ -1,3 +1,11 @@
+% ======================================================================
+% SUPERSEDED -- DO NOT CITE. The array directivity, sidelobe level and
+% coupled-pattern values in this document were produced by apab <= 0.5.2,
+% which fed dB values to the directivity integral, ended the main lobe at
+% -3 dB when measuring sidelobes, and used S*a instead of (I - S)*a as the
+% coupled radiating weights. apab 0.6.0 fixes all three; regenerate the
+% numbers and figures before any submission.
+% ======================================================================
 \documentclass[journal]{IEEEtran}
 \usepackage{cite}
 \usepackage{amsmath,amssymb,amsfonts}
@@ -7,6 +15,10 @@
 \usepackage{siunitx}
 \usepackage{bm}
 \usepackage{url}
+\usepackage{draftwatermark}
+\SetWatermarkText{SUPERSEDED}
+\SetWatermarkScale{0.9}
+\SetWatermarkColor[gray]{0.85}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
 
@@ -25,6 +37,11 @@ The APAB toolkit is available at
 \protect\url{https://github.com/jman4162/agentic-phased-array-builder}.}}
 
 \maketitle
+
+\noindent\fbox{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{\small
+\textbf{Superseded; do not cite.} The array directivity, sidelobe-level
+and coupled-pattern values in this version came from defects in apab
+0.5.2 and earlier that apab 0.6.0 fixes. They have not been regenerated.}}
 
 \begin{abstract}
 We present an automated design pipeline in which a large language model

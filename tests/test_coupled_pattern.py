@@ -55,45 +55,48 @@ class TestCoupledPatternFallback:
         assert fallback.directivity_dbi == uncoupled.directivity_dbi
 
 
-class TestCoupledPatternIdentity:
-    """With an identity S-matrix the coupled result should match uncoupled."""
+class TestCoupledPatternNoCoupling:
+    """Without mutual coupling the pattern shape and directivity are unchanged.
 
-    def test_identity_coupling(
-        self, engine: PAMPatternEngine, spec: ArraySpec,
-    ) -> None:
-        # Build excitation identical to what full_pattern would use
+    The radiating weights are (I - S) a. A diagonal S with equal entries
+    (identical mismatch, no coupling) only scales them by (1 - s11).
+    S = I would be total reflection; see test_physics_reference.py.
+    """
+
+    @staticmethod
+    def _excitation(engine: PAMPatternEngine, spec: ArraySpec) -> np.ndarray:
         geom = engine.create_geometry(spec, FREQ_HZ)
         steering = engine.compute_steering_weights(geom, FREQ_HZ, 0, 0)
-        taper = engine.apply_taper(spec)
-        excitation = steering * taper
+        return steering * engine.apply_taper(spec)  # type: ignore[no-any-return]
 
-        identity = np.eye(N_ELEMENTS, dtype=complex)
+    def test_equal_mismatch_keeps_pattern(
+        self, engine: PAMPatternEngine, spec: ArraySpec,
+    ) -> None:
+        excitation = self._excitation(engine, spec)
+        s_matrix = 0.3 * np.exp(1j * 0.7) * np.eye(N_ELEMENTS, dtype=complex)
 
         result_coupled = coupled_pattern(
             engine, spec, FREQ_HZ, theta0=0, phi0=0,
-            s_matrix=identity, excitation=excitation,
+            s_matrix=s_matrix, excitation=excitation,
         )
         result_uncoupled = engine.full_pattern(spec, FREQ_HZ, theta0=0, phi0=0)
 
+        # Compare above -60 dB: deep nulls are rounding noise.
         np.testing.assert_allclose(
-            np.asarray(result_coupled.pattern_db),
-            np.asarray(result_uncoupled.pattern_db),
+            np.maximum(np.asarray(result_coupled.pattern_db), -60.0),
+            np.maximum(np.asarray(result_uncoupled.pattern_db), -60.0),
             atol=1e-6,
         )
 
-    def test_directivity_similar_with_identity(
+    def test_equal_mismatch_keeps_directivity(
         self, engine: PAMPatternEngine, spec: ArraySpec,
     ) -> None:
-        geom = engine.create_geometry(spec, FREQ_HZ)
-        steering = engine.compute_steering_weights(geom, FREQ_HZ, 0, 0)
-        taper = engine.apply_taper(spec)
-        excitation = steering * taper
-
-        identity = np.eye(N_ELEMENTS, dtype=complex)
+        excitation = self._excitation(engine, spec)
+        s_matrix = 0.3 * np.eye(N_ELEMENTS, dtype=complex)
 
         result = coupled_pattern(
             engine, spec, FREQ_HZ, theta0=0, phi0=0,
-            s_matrix=identity, excitation=excitation,
+            s_matrix=s_matrix, excitation=excitation,
         )
         uncoupled = engine.full_pattern(spec, FREQ_HZ, theta0=0, phi0=0)
 

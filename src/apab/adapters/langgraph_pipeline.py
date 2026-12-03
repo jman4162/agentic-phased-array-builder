@@ -35,7 +35,7 @@ from typing import Any, TypedDict
 
 from apab.agent.tool_dispatch import ToolDispatcher
 from apab.core.schemas import ProjectConfig
-from apab.core.workspace import RunContext, Workspace
+from apab.core.workspace import RunContext, Workspace, output_context
 from apab.observability import span
 
 logger = logging.getLogger(__name__)
@@ -137,11 +137,18 @@ class _Nodes:
         run_ctx: RunContext,
         scenario: Scenario,
         constraints: Constraints,
+        workspace_root: Path,
     ) -> None:
         self.dispatcher = dispatcher
         self.run_ctx = run_ctx
         self.scenario = scenario
         self.constraints = constraints
+        self.workspace_root = workspace_root
+
+    def _call(self, tool: str, args: dict[str, Any]) -> dict[str, Any]:
+        """Dispatch a tool with this run's workspace as the output root."""
+        with output_context(self.workspace_root, self.run_ctx.artifacts_dir):
+            return _dispatch(self.dispatcher, tool, args)
 
     def validate_config(self, state: PipelineState) -> dict[str, Any]:
         with span("apab.node.validate_config"):
@@ -174,15 +181,15 @@ class _Nodes:
                 "patch_w_m": params.get("patch_w_m"),
                 "patch_l_m": params.get("patch_l_m"),
             }
-            result = _dispatch(self.dispatcher, "edgefem_run_unit_cell", args)
+            result = self._call("edgefem_run_unit_cell", args)
             if "error" in result:
                 return {"errors": state.get("errors", []) + [f"unit_cell: {result['error']}"]}
             return {"unit_cell": result}
 
     def pattern(self, state: PipelineState) -> dict[str, Any]:
         with span("apab.node.pattern"):
-            result = _dispatch(
-                self.dispatcher, "pattern_compute", _array_args(state["config"]),
+            result = self._call(
+                "pattern_compute", _array_args(state["config"]),
             )
             if "error" in result:
                 return {"errors": state.get("errors", []) + [f"pattern: {result['error']}"]}
@@ -200,7 +207,7 @@ class _Nodes:
                 "scenario_type": self.scenario.scenario_type,
                 "required_snr_db": self.scenario.required_snr_db,
             })
-            result = _dispatch(self.dispatcher, "system_evaluate", args)
+            result = self._call("system_evaluate", args)
             if "error" in result:
                 return {"errors": state.get("errors", []) + [f"system_eval: {result['error']}"]}
             return {"system": result}
@@ -234,7 +241,7 @@ class _Nodes:
             out = self.run_ctx.plots_dir / "pattern_cuts.png"
             args = _array_args(state["config"])
             args["output_path"] = str(out)
-            result = _dispatch(self.dispatcher, "pattern_plot_cuts", args)
+            result = self._call("pattern_plot_cuts", args)
             if "error" in result:
                 return {"errors": state.get("errors", []) + [f"plots: {result['error']}"]}
             return {"plots": [str(out)]}
@@ -264,6 +271,7 @@ class _Nodes:
             (self.run_ctx.run_dir / "manifest.json").write_text(
                 json.dumps(manifest, indent=2, default=str)
             )
+            self.dispatcher.save_audit_log(self.run_ctx.run_dir / "audit.json")
             return {"report_path": str(report_path)}
 
 
@@ -355,6 +363,7 @@ def build_pipeline(
         run_ctx,
         scenario or Scenario(),
         constraints or Constraints(),
+        workspace.root,
     )
 
     graph = StateGraph(PipelineState)

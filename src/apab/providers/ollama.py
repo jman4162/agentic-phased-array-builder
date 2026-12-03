@@ -35,6 +35,7 @@ class OllamaProvider:
         self._base_url = base_url
         # A key (llm.api_key_env) authenticates to a remote Ollama server.
         headers = {"Authorization": f"Bearer {api_key}"} if api_key else None
+        self._headers = headers
         self._client = ollama.Client(
             host=base_url,
             timeout=httpx.Timeout(timeout, connect=10.0),
@@ -68,8 +69,13 @@ class OllamaProvider:
             resp = httpx.get(
                 f"{self._base_url}/api/tags",
                 timeout=httpx.Timeout(3.0),
+                headers=getattr(self, "_headers", None) or {},
             )
             resp.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            code = exc.response.status_code
+            hint = " (check llm.api_key_env)" if code in (401, 403) else ""
+            return False, f"Ollama at {self._base_url} returned HTTP {code}{hint}"
         except (httpx.ConnectError, httpx.TimeoutException, OSError) as exc:
             return False, f"Cannot reach Ollama at {self._base_url}: {exc}"
 

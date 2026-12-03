@@ -1,3 +1,11 @@
+% ======================================================================
+% SUPERSEDED -- DO NOT CITE. The array directivity, sidelobe level and
+% coupled-pattern values in this document were produced by apab <= 0.5.2,
+% which fed dB values to the directivity integral, ended the main lobe at
+% -3 dB when measuring sidelobes, and used S*a instead of (I - S)*a as the
+% coupled radiating weights. apab 0.6.0 fixes all three; regenerate the
+% numbers and figures before any submission.
+% ======================================================================
 \documentclass{IEEEtran}
 \usepackage{cite}
 \usepackage{amsmath,amssymb,amsfonts}
@@ -8,8 +16,8 @@
 \usepackage{bm}
 \usepackage{url}
 \usepackage{draftwatermark}
-\SetWatermarkText{DRAFT}
-\SetWatermarkScale{1.5}
+\SetWatermarkText{SUPERSEDED}
+\SetWatermarkScale{0.9}
 \SetWatermarkColor[gray]{0.85}
 
 \sisetup{per-mode=symbol}
@@ -32,6 +40,11 @@ University, Blacksburg, VA 24061 USA
 (e-mail: jah70@vt.edu).}}
 
 \maketitle
+
+\noindent\fbox{\parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{\small
+\textbf{Superseded; do not cite.} The array directivity, sidelobe-level
+and coupled-pattern values in this version came from defects in apab
+0.5.2 and earlier that apab 0.6.0 fixes. They have not been regenerated.}}
 
 \begin{abstract}
 This paper presents a complete, integrated design methodology for a

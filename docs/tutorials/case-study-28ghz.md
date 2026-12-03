@@ -6,6 +6,13 @@ description: >-
 
 # 28 GHz case study
 
+!!! warning "Status"
+    With edgefem 1.0.0 this example fails while EdgeFEM meshes the unit
+    cell's periodic boundaries ("Could not find matching slave edge").
+    The companion paper's directivity and sidelobe values came from
+    apab 0.5.2 and earlier, which computed both wrongly (see the 0.6.0
+    CHANGELOG entry); do not cite them until the paper is regenerated.
+
 `examples/06_full_pipeline_case_study.py` runs the whole chain for a
 5G mmWave scenario: unit-cell full-wave simulation, coupling-aware 8x8
 array patterns, a 200 m link budget at 400 MHz bandwidth, and a
@@ -53,7 +60,8 @@ commercial solver before committing to a fabricated design.
 ## Companion materials
 
 The repository includes a LaTeX write-up of this study
-(`examples/case_study_paper.tex`) and the agent-driven variant of the
+(`examples/case_study_paper.tex`, superseded; see the status note above)
+and the agent-driven variant of the
 same workflow in the [quickstart](../quickstart.md), where the LLM
 sequences these steps from a natural-language request instead of a
 script.

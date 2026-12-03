@@ -112,6 +112,9 @@ def get_provider(provider_name: str, **kwargs: Any) -> LLMProvider:
     raise ValueError(f"No LLMProvider found in module '{module_path}'")
 
 
+_OLLAMA_DEFAULT_URL = "http://localhost:11434"
+
+
 def provider_from_spec(llm: Any) -> LLMProvider:
     """Instantiate the provider described by an ``LLMSpec`` (``config.llm``).
 
@@ -121,7 +124,12 @@ def provider_from_spec(llm: Any) -> LLMProvider:
     default variable. Without ``api_key_env`` providers read their own
     defaults (``OPENAI_API_KEY``, ``ANTHROPIC_API_KEY``, ...).
     """
-    kwargs: dict[str, Any] = {"model": llm.model, "base_url": llm.base_url}
+    kwargs: dict[str, Any] = {"model": llm.model}
+    # llm.base_url defaults to the local Ollama server. Other providers get
+    # it only when it was changed from that default (a vLLM or proxy URL);
+    # otherwise they use their own endpoint.
+    if llm.provider == "ollama" or llm.base_url != _OLLAMA_DEFAULT_URL:
+        kwargs["base_url"] = llm.base_url
     if llm.api_key_env:
         key = os.environ.get(llm.api_key_env)
         if not key:

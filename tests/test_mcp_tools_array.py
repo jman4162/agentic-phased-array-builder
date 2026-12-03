@@ -124,3 +124,94 @@ class TestToolContract:
         )
         assert result["status"] == "failed"
         assert "traversal" in result["error"].lower() or ".." in result["error"]
+
+
+# ── schema bounds, warnings, plot axes ──────────────────────────────────────
+
+import asyncio  # noqa: E402
+
+from mcp.server.fastmcp.exceptions import ToolError  # noqa: E402
+
+from apab.mcp.server import get_mcp  # noqa: E402
+
+_BASE = dict(nx=8, ny=8, dx_m=0.005, dy_m=0.005, freq_hz=28e9)
+
+
+def _run(tool_name: str, **args):
+    tool = get_mcp()._tool_manager._tools[tool_name]
+    return asyncio.run(tool.run(args))
+
+
+class TestPatternToolBounds:
+    @pytest.mark.parametrize(
+        "override",
+        [
+            {"freq_hz": -28e9},
+            {"freq_hz": 0.0},
+            {"dx_m": -0.005},
+            {"dy_m": 0.0},
+            {"nx": 0},
+            {"ny": 1000},
+            {"nx": 65},
+            {"theta0": 95.0},
+            {"taper": "not_a_taper"},
+        ],
+    )
+    @pytest.mark.parametrize(
+        "tool_name", ["pattern_compute", "pattern_plot_cuts", "plot_quicklook"]
+    )
+    def test_rejects_out_of_range(self, tool_name: str, override: dict) -> None:
+        with pytest.raises(ToolError):
+            _run(tool_name, **{**_BASE, **override})
+
+    def test_multi_beam_rejects_bad_direction(self) -> None:
+        result = _run("pattern_multi_beam", **_BASE, beam_directions=[[0, 0], [120, 0]])
+        assert result["status"] == "failed"
+        assert "theta" in result["error"]
+
+
+class TestPatternWarnings:
+    def test_no_warnings_for_half_wave_broadside(self) -> None:
+        assert _run("pattern_compute", **_BASE)["warnings"] == []
+
+    def test_grating_lobe_warning(self) -> None:
+        # 20 mm at 28 GHz is 1.87 wavelengths: grating lobes at any steer.
+        result = _run("pattern_compute", **{**_BASE, "dx_m": 0.02, "dy_m": 0.02}, theta0=45.0)
+        assert any("grating lobe" in w for w in result["warnings"])
+
+    def test_grating_lobe_from_scan_only(self) -> None:
+        # 0.8 wavelengths: fine at broadside, grating lobe at 30 deg
+        # (onset 1/(1+sin 30) = 0.667).
+        d = 0.8 * 299_792_458.0 / 28e9
+        broadside = _run("pattern_compute", **{**_BASE, "dx_m": d, "dy_m": d})
+        scanned = _run("pattern_compute", **{**_BASE, "dx_m": d, "dy_m": d}, theta0=30.0)
+        assert broadside["warnings"] == []
+        assert any("grating lobe" in w for w in scanned["warnings"])
+
+    def test_endfire_warning(self) -> None:
+        result = _run("pattern_compute", **_BASE, theta0=80.0)
+        assert any("endfire" in w for w in result["warnings"])
+
+
+class TestPlotAxes:
+    @pytest.mark.parametrize("tool_name", ["pattern_plot_cuts", "plot_quicklook"])
+    def test_cut_angles_span_plus_minus_90(self, tool_name: str, monkeypatch) -> None:
+        import matplotlib
+
+        matplotlib.use("Agg")
+        from matplotlib.axes import Axes
+
+        xs: list = []
+        original = Axes.plot
+
+        def spy(self, *args, **kwargs):
+            if args:
+                xs.append(list(args[0]))
+            return original(self, *args, **kwargs)
+
+        monkeypatch.setattr(Axes, "plot", spy)
+        result = _run(tool_name, **_BASE)
+        assert result["status"] == "saved"
+        assert xs, "no line was plotted"
+        assert min(xs[0]) >= -90.0
+        assert max(xs[0]) <= 90.0

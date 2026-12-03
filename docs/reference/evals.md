@@ -16,7 +16,8 @@ recorded facts.
 ```yaml
 # evals/golden/pattern_28ghz_basic.yaml
 name: pattern_28ghz_basic
-description: Single pattern computation with a directivity floor.
+description: >
+  Single pattern computation, checked against array theory. ...
 prompt: >
   Compute the array pattern for an 8x8 phased array at 28 GHz with
   5.4 mm element spacing and report the directivity in dBi.
@@ -24,9 +25,18 @@ expected_tools:
   - pattern_compute
 max_llm_calls: 6
 metrics:
-  directivity_dbi:
-    min: 10.0
+  directivity_dbi:     # 22.83 dBi computed; 4*pi*A/lambda^2 = 23.11 dBi
+    min: 22.3
+    max: 23.4
+  sidelobe_level_db:   # uniform first sidelobe for N = 8: -12.8 dB
+    min: -13.5
+    max: -12.0
 ```
+
+Bounds are two-sided and set from closed-form array theory, so a tool
+that returns a plausible-looking wrong number fails the task.
+`tests/test_evals.py` checks that the bounds pass on `pattern_compute`'s
+real output.
 
 ## Scoring semantics
 

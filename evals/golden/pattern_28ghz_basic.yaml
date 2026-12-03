@@ -1,5 +1,9 @@
 name: pattern_28ghz_basic
-description: Single pattern computation with a directivity floor.
+description: >
+  Single pattern computation, checked against array theory. 8x8 at 5.4 mm
+  (0.504 wavelengths) gives 22.83 dBi (uniform, isotropic elements, upper
+  hemisphere); 4*pi*A/lambda^2 is 23.11 dBi. Uniform first sidelobe is
+  -12.8 dB for N=8.
 prompt: >
   Compute the array pattern for an 8x8 phased array at 28 GHz with
   5.4 mm element spacing and report the directivity in dBi.
@@ -8,4 +12,8 @@ expected_tools:
 max_llm_calls: 6
 metrics:
   directivity_dbi:
-    min: 10.0
+    min: 22.3
+    max: 23.4
+  sidelobe_level_db:
+    min: -13.5
+    max: -12.0

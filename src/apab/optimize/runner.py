@@ -113,17 +113,24 @@ class OptimizeRunner:
 
         description = ""
         all_tool_results: list[dict[str, Any]] = []
+        status = "error"
+        try:
+            for _turn in range(10):
+                response = self.orch.step()
+                tool_calls = response.get("tool_calls")
 
-        for _turn in range(10):
-            response = self.orch.step()
-            tool_calls = response.get("tool_calls")
+                if not tool_calls:
+                    description = response.get("content") or ""
+                    status = "success"
+                    break
 
-            if not tool_calls:
-                description = response.get("content") or ""
-                break
-
-            results = self.orch.execute_tool_calls(response)
-            all_tool_results.extend(results)
+                results = self.orch.execute_tool_calls(response)
+                all_tool_results.extend(results)
+            else:
+                status = "max_turns"
+        finally:
+            # Each experiment is its own run bundle: audit.json + manifest.
+            self.orch.end_session(status)
 
         metrics = _extract_metrics_from_tool_results(all_tool_results)
 

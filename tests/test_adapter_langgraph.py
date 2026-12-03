@@ -124,3 +124,34 @@ class TestCheckpointing:
         snapshot = graph.get_state(thread)
         assert snapshot.values["report_path"]
         assert snapshot.next == ()
+
+
+class TestOutputContext:
+    """The pipeline sets its own output root instead of relying on a caller's."""
+
+    def test_runs_without_a_preset_root(self, tmp_path, monkeypatch):
+        from apab.core.workspace import output_root, set_output_context
+
+        # Undo conftest's tmp_path root: point the fallback somewhere the
+        # pipeline's files are not, as a bare process would be.
+        set_output_context(None)
+        monkeypatch.setenv("APAB_WORKSPACE", str(tmp_path / "elsewhere"))
+        config = ProjectConfig(project=ProjectMeta(name="p", workspace=str(tmp_path / "ws")))
+
+        result = run_pipeline(config, checkpoint=False)
+
+        assert not result.get("errors"), result.get("errors")
+        run_dir = pytest.importorskip("pathlib").Path(result["run_dir"])
+        assert (run_dir / "artifacts" / "plots" / "pattern_cuts.png").exists()
+        # The caller's root is restored afterwards.
+        assert output_root() == (tmp_path / "elsewhere").resolve()
+
+
+class TestAuditLog:
+    def test_pipeline_writes_audit_log(self, config):
+        result = run_pipeline(config, checkpoint=False)
+        run_dir = pytest.importorskip("pathlib").Path(result["run_dir"])
+        audit = json.loads((run_dir / "audit.json").read_text())
+        tools = [e["tool"] for e in audit]
+        assert "pattern_compute" in tools
+        assert "system_evaluate" in tools

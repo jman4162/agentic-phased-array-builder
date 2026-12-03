@@ -40,17 +40,20 @@ async def emtool_import_results(
     run_id: Annotated[
         str, Field(description="Run ID; with workspace, persists arrays as HDF5")
     ] = "",
-    workspace: Annotated[str, Field(description="Workspace root")] = "",
+    workspace: Annotated[
+        str, Field(description="Workspace directory; empty means the session workspace")
+    ] = "",
 ) -> dict[str, Any]:
     """Import results from an external EM tool; persist arrays when a run is given."""
     try:
-        from apab.core.workspace import resolve_workspace_arg
+        from apab.core.workspace import resolve_input_path, resolve_workspace_arg
         from apab.emtool.importers import import_farfield_csv, import_touchstone
 
         logger.info("Importing EM results from %s (type=%s)", filepath, file_type)
+        source = resolve_input_path(filepath)
 
         if file_type == "touchstone":
-            data = import_touchstone(filepath)
+            data = import_touchstone(source)
             result = {
                 "n_ports": data["n_ports"],
                 "n_freqs": len(data["freqs"]),
@@ -59,24 +62,24 @@ async def emtool_import_results(
                 "z0": data["z0"],
                 "status": "imported",
             }
-            if run_id and workspace:
+            if run_id:
                 from apab.mcp.tools_io import _persist_touchstone_h5
 
                 result["artifact_path"] = _persist_touchstone_h5(
-                    data, Path(filepath), run_id, resolve_workspace_arg(workspace)
+                    data, source, run_id, resolve_workspace_arg(workspace)
                 )
             return result
         elif file_type == "farfield_csv":
-            data = import_farfield_csv(filepath)
+            data = import_farfield_csv(source)
             result = {
                 "n_points": len(data["theta_deg"]),
                 "theta_range": [float(min(data["theta_deg"])), float(max(data["theta_deg"]))],
                 "phi_range": [float(min(data["phi_deg"])), float(max(data["phi_deg"]))],
                 "status": "imported",
             }
-            if run_id and workspace:
+            if run_id:
                 result["artifact_path"] = _persist_farfield_h5(
-                    data, Path(filepath), run_id, resolve_workspace_arg(workspace)
+                    data, source, run_id, resolve_workspace_arg(workspace)
                 )
             return result
         else:

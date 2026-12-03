@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import shutil
 from pathlib import Path
 
 import h5py
@@ -14,18 +15,30 @@ from apab.mcp.tools_io import io_import_touchstone
 from apab.mcp.tools_measure import compare_sim_measured
 
 FIXTURE = Path(__file__).parent / "fixtures" / "patch_28ghz_synthetic.s2p"
+SIDECAR = FIXTURE.with_suffix(".meta.yaml")
+
+
+@pytest.fixture()
+def fixture_in_ws(tmp_path):
+    """Copy the fixture and its sidecar into the workspace (conftest's tmp_path).
+
+    Read tools only open files inside the workspace.
+    """
+    shutil.copy(FIXTURE, tmp_path / FIXTURE.name)
+    shutil.copy(SIDECAR, tmp_path / SIDECAR.name)
+    return tmp_path / FIXTURE.name
 
 
 class TestImportPersistence:
-    async def test_metadata_only_without_run(self):
-        result = await io_import_touchstone(str(FIXTURE))
+    async def test_metadata_only_without_run(self, fixture_in_ws):
+        result = await io_import_touchstone(str(fixture_in_ws))
         assert result["status"] == "imported"
         assert result["n_ports"] == 2
         assert "artifact_path" not in result
 
-    async def test_arrays_persist_with_run(self, tmp_path):
+    async def test_arrays_persist_with_run(self, tmp_path, fixture_in_ws):
         result = await io_import_touchstone(
-            str(FIXTURE), run_id="run1", workspace=str(tmp_path)
+            str(fixture_in_ws), run_id="run1", workspace=str(tmp_path)
         )
         assert result["status"] == "imported"
         artifact = Path(result["artifact_path"])
@@ -42,19 +55,33 @@ class TestImportPersistence:
         idx = int(abs(freqs - 28e9).argmin())
         assert s[idx][0][0] == pytest.approx(-1 / 9, abs=1e-6)
 
-    async def test_emtool_import_persists_too(self, tmp_path):
+    async def test_emtool_import_persists_too(self, tmp_path, fixture_in_ws):
         result = await emtool_import_results(
-            str(FIXTURE), run_id="run1", workspace=str(tmp_path)
+            str(fixture_in_ws), run_id="run1", workspace=str(tmp_path)
         )
         assert result["status"] == "imported"
         assert Path(result["artifact_path"]).exists()
 
 
+class TestPersistWithDefaultWorkspace:
+    """workspace="" (the default) means the session workspace, so run_id alone persists."""
+
+    async def test_touchstone_run_id_only(self, tmp_path, fixture_in_ws):
+        result = await io_import_touchstone(str(fixture_in_ws), run_id="run1")
+        artifact = Path(result["artifact_path"])
+        assert artifact.exists()
+        assert artifact.is_relative_to(tmp_path)
+
+    async def test_emtool_run_id_only(self, tmp_path, fixture_in_ws):
+        result = await emtool_import_results(str(fixture_in_ws), run_id="run1")
+        assert Path(result["artifact_path"]).is_relative_to(tmp_path)
+
+
 class TestCompareSimMeasured:
-    async def test_identical_files_compare_to_zero(self, tmp_path):
+    async def test_identical_files_compare_to_zero(self, tmp_path, fixture_in_ws):
         result = await compare_sim_measured(
-            sim_path=str(FIXTURE),
-            measured_path=str(FIXTURE),
+            sim_path=str(fixture_in_ws),
+            measured_path=str(fixture_in_ws),
             run_id="run1",
             workspace=str(tmp_path),
         )
@@ -66,7 +93,7 @@ class TestCompareSimMeasured:
         assert report["measured_provenance"]["synthetic"] is True
         assert report["n_points"] == 101
 
-    async def test_perturbed_sim_reports_known_deviation(self, tmp_path):
+    async def test_perturbed_sim_reports_known_deviation(self, tmp_path, fixture_in_ws):
         """Scale every measured S11 magnitude by 10^(1/20): exactly 1 dB
         deviation at every point, so RMSE = max = 1 dB."""
         lines = FIXTURE.read_text().splitlines()
@@ -88,7 +115,7 @@ class TestCompareSimMeasured:
         # measured side stays the contract fixture (has a sidecar)
         result = await compare_sim_measured(
             sim_path=str(perturbed),
-            measured_path=str(FIXTURE),
+            measured_path=str(fixture_in_ws),
             run_id="run1",
             workspace=str(tmp_path),
         )
@@ -96,11 +123,11 @@ class TestCompareSimMeasured:
         assert result["rmse_db"] == pytest.approx(1.0, abs=1e-6)
         assert result["max_abs_deviation_db"] == pytest.approx(1.0, abs=1e-6)
 
-    async def test_missing_sidecar_refused(self, tmp_path):
+    async def test_missing_sidecar_refused(self, tmp_path, fixture_in_ws):
         bare = tmp_path / "bare.s2p"
         bare.write_text(FIXTURE.read_text())
         result = await compare_sim_measured(
-            sim_path=str(FIXTURE),
+            sim_path=str(fixture_in_ws),
             measured_path=str(bare),
             run_id="run1",
             workspace=str(tmp_path),

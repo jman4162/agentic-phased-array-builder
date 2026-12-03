@@ -10,5 +10,10 @@ expected_tools:
   - system_evaluate
 max_llm_calls: 8
 metrics:
+  # 16x16 at 5.4 mm: 28.98 dBi (4*pi*A/lambda^2 = 29.13 dBi); uniform SLL -13.2 dB.
   directivity_dbi:
-    min: 15.0
+    min: 28.5
+    max: 29.5
+  sidelobe_level_db:
+    min: -13.8
+    max: -12.6

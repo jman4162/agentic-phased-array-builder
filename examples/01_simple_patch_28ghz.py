@@ -38,8 +38,8 @@ print(f"Spacing:           {spacing*1e3:.2f} mm (λ/2)")
 print(f"Taper:             {spec.taper}")
 print(f"Directivity:       {result.directivity_dbi:.2f} dBi")
 print(f"Sidelobe level:    {result.sidelobe_level_db:.2f} dB" if result.sidelobe_level_db else "Sidelobe level:    N/A")
-print(f"E-plane HPBW:      {result.metadata.get('e_plane_hpbw_deg', 'N/A')}°")
-print(f"H-plane HPBW:      {result.metadata.get('h_plane_hpbw_deg', 'N/A')}°")
+print(f"E-plane HPBW:      {result.metadata['e_plane_hpbw_deg']:.2f}°")
+print(f"H-plane HPBW:      {result.metadata['h_plane_hpbw_deg']:.2f}°")
 
 # ── System evaluation ─────────────────────────────────────────────────
 sys_engine = PASSystemEngine()

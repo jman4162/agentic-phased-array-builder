@@ -10,6 +10,8 @@ Providers:
     ollama:<model>        local Ollama, e.g. ollama:qwen3.5:9b
     openrouter:<model>    OpenRouter, e.g. openrouter:qwen/qwen-2.5-coder-32b-instruct
                           (key read from $OPENROUTER_API_KEY, never written anywhere)
+    anthropic:<model>     Anthropic API, e.g. anthropic:claude-haiku-5-5 (credentials
+                          from $ANTHROPIC_API_KEY or an `ant auth login` profile)
 
 Usage:
     python evals/ablation/run_ablation.py --models ollama:qwen3.5:9b --repeats 1 \
@@ -59,7 +61,13 @@ def make_provider(spec: str) -> Any:
         from apab.providers.openai_compat import OpenAICompatibleProvider
 
         return OpenAICompatibleProvider(base_url=OPENROUTER_URL, model=model, api_key=key)
-    raise SystemExit(f"unknown provider kind in {spec!r}; use ollama:<m> or openrouter:<m>")
+    if kind == "anthropic":
+        from apab.providers.anthropic import AnthropicProvider
+
+        return AnthropicProvider(model=model)
+    raise SystemExit(
+        f"unknown provider kind in {spec!r}; use ollama:<m>, openrouter:<m> or anthropic:<m>"
+    )
 
 
 def build_prompt(task: dict[str, Any]) -> str:

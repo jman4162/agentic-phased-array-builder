@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -167,6 +167,13 @@ class ScanPoint(BaseModel):
 
 
 # ── Array ──
+
+
+# Taper windows that both the pattern engine (phased-array-modeling) and the
+# system model (phased-array-systems ArrayConfig.taper_type) implement. MCP
+# tools accept only these, so a taper can never be dropped silently.
+TaperName = Literal["uniform", "taylor", "chebyshev", "hamming", "cosine", "gaussian"]
+TAPER_NAMES: tuple[str, ...] = ("uniform", "taylor", "chebyshev", "hamming", "cosine", "gaussian")
 
 
 class ArraySpec(BaseModel):

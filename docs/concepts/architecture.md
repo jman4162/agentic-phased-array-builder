@@ -14,7 +14,7 @@ everything above it is replaceable.
 │ Agent frontends                                  │
 │   APAB orchestrator · Strands agent · LangGraph  │
 ├─────────────────────────────────────────────────┤
-│ MCP tool layer (FastMCP, 17 tools)               │
+│ MCP tool layer (FastMCP, 18 tools)               │
 ├─────────────────────────────────────────────────┤
 │ Domain wrappers                                  │
 │   EdgeFEM · phased-array-modeling ·              │

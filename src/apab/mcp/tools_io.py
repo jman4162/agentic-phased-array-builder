@@ -18,7 +18,9 @@ mcp = get_mcp()
 @mcp.tool()
 async def project_init(
     name: Annotated[str, Field(description="Project name")],
-    workspace: Annotated[str, Field(description="Workspace directory path")] = "./workspace",
+    workspace: Annotated[
+        str, Field(description="Project directory; empty means the session workspace")
+    ] = "",
 ) -> dict[str, Any]:
     """Initialize a new APAB project scaffold."""
     try:
@@ -35,11 +37,14 @@ async def project_init(
         # The scaffold goes inside the allowed workspace root, and apab.yaml
         # inside the scaffold, never into the process's working directory.
         ws_path = resolve_workspace_arg(workspace)
-        config.project.workspace = str(ws_path)
-        ws = Workspace(ws_path)
-        ws.ensure_dirs()
-
         config_path = ws_path / "apab.yaml"
+        if config_path.exists():
+            return {
+                "error": f"{config_path} already exists; choose another workspace directory",
+                "status": "failed",
+            }
+        config.project.workspace = str(ws_path)
+        Workspace(ws_path).ensure_dirs()
         save_config(config, config_path)
 
         return {
@@ -59,9 +64,10 @@ async def project_validate(
     """Validate an APAB project configuration file."""
     try:
         from apab.core.config import load_config
+        from apab.core.workspace import resolve_input_path
 
         logger.info("Validating config %s", config_path)
-        config = load_config(Path(config_path))
+        config = load_config(resolve_input_path(config_path))
         return {
             "valid": True,
             "project_name": config.project.name,
@@ -78,7 +84,9 @@ async def io_import_touchstone(
     run_id: Annotated[
         str, Field(description="Run ID; with workspace, persists arrays as HDF5")
     ] = "",
-    workspace: Annotated[str, Field(description="Workspace root")] = "",
+    workspace: Annotated[
+        str, Field(description="Workspace directory; empty means the session workspace")
+    ] = "",
 ) -> dict[str, Any]:
     """Import a Touchstone file; persist the arrays when a run is given.
 
@@ -87,11 +95,12 @@ async def io_import_touchstone(
     the run's artifacts/emtool/ directory so downstream tools can use it.
     """
     try:
-        from apab.core.workspace import resolve_workspace_arg
+        from apab.core.workspace import resolve_input_path, resolve_workspace_arg
         from apab.emtool.importers import import_touchstone
 
         logger.info("Importing Touchstone file: %s", filepath)
-        data = import_touchstone(filepath)
+        source = resolve_input_path(filepath)
+        data = import_touchstone(source)
 
         result = {
             "n_ports": data["n_ports"],
@@ -102,9 +111,9 @@ async def io_import_touchstone(
             "comments": data.get("comments", []),
             "status": "imported",
         }
-        if run_id and workspace:
+        if run_id:
             result["artifact_path"] = _persist_touchstone_h5(
-                data, Path(filepath), run_id, resolve_workspace_arg(workspace)
+                data, source, run_id, resolve_workspace_arg(workspace)
             )
         return result
     except Exception as e:
@@ -143,7 +152,9 @@ async def io_save_hdf5(
     run_id: Annotated[str, Field(description="Run ID for artifact storage")],
     data_json: Annotated[str, Field(description="JSON-serialized data to save")],
     filename: Annotated[str, Field(description="Output filename within run dir")] = "data.json",
-    workspace: Annotated[str, Field(description="Workspace root")] = "./workspace",
+    workspace: Annotated[
+        str, Field(description="Workspace directory; empty means the session workspace")
+    ] = "",
 ) -> dict[str, str]:
     """Save data to a run's artifact directory (as JSON for now, HDF5 in v0.3)."""
     try:

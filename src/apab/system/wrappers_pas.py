@@ -18,7 +18,7 @@ from phased_array_systems.trades import (
     generate_doe,
 )
 
-from apab.core.schemas import ArraySpec
+from apab.core.schemas import TAPER_NAMES, ArraySpec
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +47,9 @@ class PASSystemEngine:
         Parameters
         ----------
         array_spec:
-            APAB :class:`ArraySpec` (size, spacing, taper, steer).
+            APAB :class:`ArraySpec` (size, spacing, taper, steer). The taper
+            sets ``ArrayConfig.taper_type`` (sidelobe design -30 dB for
+            Taylor and Chebyshev, the default in both libraries).
         rf_spec:
             Dictionary of RF-chain parameters.  Must contain
             ``tx_power_w_per_elem``; may optionally contain ``freq_hz``
@@ -73,12 +75,20 @@ class PASSystemEngine:
             dx_lambda = 0.5
             dy_lambda = 0.5
 
+        taper = array_spec.taper.lower()
+        if taper not in TAPER_NAMES:
+            raise ValueError(
+                f"Unknown taper '{array_spec.taper}' for the system model. "
+                f"Choose from: {', '.join(TAPER_NAMES)}."
+            )
+
         array_cfg = ArrayConfig(
             nx=nx,
             ny=ny,
             dx_lambda=dx_lambda,
             dy_lambda=dy_lambda,
             enforce_subarray_constraint=False,
+            taper_type=cast(Any, taper),
         )
 
         # Build RFChainConfig from rf_spec, excluding keys not in the model.

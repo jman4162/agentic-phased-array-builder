@@ -12,7 +12,12 @@ from apab.agent.prompts import build_system_prompt
 from apab.agent.provider_registry import LLMProvider, provider_from_spec
 from apab.agent.tool_dispatch import ToolDispatcher
 from apab.core.schemas import ProjectConfig, RedactionMode
-from apab.core.workspace import RunContext, Workspace, set_output_context
+from apab.core.workspace import (
+    RunContext,
+    Workspace,
+    reset_output_context,
+    set_output_context,
+)
 from apab.observability import (
     capture_args,
     capture_text,
@@ -62,6 +67,8 @@ class AgentOrchestrator:
         self._run_ctx: RunContext | None = None
         self._session_usage: dict[str, Any] = _empty_usage()
         self._trace_id: str | None = None
+        self._llm_calls = 0
+        self._output_token: Any = None
 
     # ── session lifecycle ─────────────────────────────────────────────
 
@@ -70,9 +77,12 @@ class AgentOrchestrator:
         self.workspace.ensure_dirs()
         self._run_ctx = self.workspace.new_run()
         self._session_usage = _empty_usage()
+        self.dispatcher.clear_audit_log()
         # Files the tools write stay in this workspace; bare filenames go to
         # this run's artifacts directory.
-        set_output_context(self.workspace.root, self._run_ctx.artifacts_dir)
+        self._output_token = set_output_context(
+            self.workspace.root, self._run_ctx.artifacts_dir,
+        )
 
         tool_schemas = self.dispatcher.get_tool_schemas()
         tool_names = [t["name"] for t in tool_schemas]
@@ -127,7 +137,15 @@ class AgentOrchestrator:
         self._log_egress(response)
         self._accumulate_usage()
 
-        # Append assistant message
+        # Every tool call carries an id so its result can reference it (OpenAI
+        # tool_call_id, Anthropic tool_use_id). Providers that return none
+        # (Ollama, Gemini, calls parsed from text) get one here.
+        self._llm_calls += 1
+        for i, tc in enumerate(response.get("tool_calls") or []):
+            if not tc.get("id"):
+                tc["id"] = f"call_{self._llm_calls}_{i}"
+
+        # Append assistant message (canonical form; providers convert it)
         self._messages.append({
             "role": "assistant",
             "content": response.get("content"),
@@ -173,6 +191,7 @@ class AgentOrchestrator:
                 "role": "tool",
                 "content": result_str,
                 "name": tool_name,
+                "tool_call_id": tc.get("id"),
             }
             self._messages.append(result_msg)
             results.append({"tool": tool_name, "result": result_str})
@@ -271,11 +290,31 @@ class AgentOrchestrator:
                         "apab.cost_estimate_usd", totals["cost_estimate_usd"],
                     )
         finally:
-            self._persist_audit_log()
             shutdown_observability()
-            self._persist_manifest(status)
+            self.end_session(status)
+
+    def end_session(self, status: str = "success") -> None:
+        """Write the run's audit log and manifest and restore the output root.
+
+        :meth:`run_to_completion` calls this itself; callers that drive
+        :meth:`start_session` / :meth:`step` directly call it when done.
+        """
+        self._persist_audit_log()
+        self._persist_manifest(status)
+        self._restore_output_context()
 
     # ── internals ─────────────────────────────────────────────────────
+
+    def _restore_output_context(self) -> None:
+        """Give the caller back the output root it had before this run."""
+        token, self._output_token = self._output_token, None
+        if token is None:
+            return
+        try:
+            reset_output_context(token)
+        except ValueError:
+            # Token from another context (start_session ran elsewhere).
+            set_output_context(None)
 
     @staticmethod
     def _emit(

@@ -106,3 +106,39 @@ class TestProviderFromSpec:
 
             OllamaProvider(model="m", api_key="sk-ollama")
         assert client.call_args.kwargs["headers"] == {"Authorization": "Bearer sk-ollama"}
+
+
+class TestBaseUrlDefault:
+    """The Ollama default base_url must not be sent to other providers."""
+
+    def _spec(self, provider: str, **kw):  # noqa: ANN202
+        from apab.core.schemas import LLMSpec
+
+        return LLMSpec(provider=provider, model="m", **kw)
+
+    def test_openai_does_not_get_ollama_default(self) -> None:
+        from unittest.mock import patch
+
+        from apab.agent.provider_registry import provider_from_spec
+
+        with patch("apab.agent.provider_registry.get_provider") as gp:
+            provider_from_spec(self._spec("openai"))
+        assert "base_url" not in gp.call_args.kwargs
+
+    def test_explicit_base_url_is_passed(self) -> None:
+        from unittest.mock import patch
+
+        from apab.agent.provider_registry import provider_from_spec
+
+        with patch("apab.agent.provider_registry.get_provider") as gp:
+            provider_from_spec(self._spec("openai_compatible", base_url="http://vllm:8000/v1"))
+        assert gp.call_args.kwargs["base_url"] == "http://vllm:8000/v1"
+
+    def test_ollama_keeps_default(self) -> None:
+        from unittest.mock import patch
+
+        from apab.agent.provider_registry import provider_from_spec
+
+        with patch("apab.agent.provider_registry.get_provider") as gp:
+            provider_from_spec(self._spec("ollama"))
+        assert gp.call_args.kwargs["base_url"] == "http://localhost:11434"

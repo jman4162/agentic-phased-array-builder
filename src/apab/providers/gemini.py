@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import time
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from apab.providers.usage import ProviderUsage
@@ -70,10 +72,12 @@ class GeminiProvider:
 
 
 def _convert_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Convert APAB-standard messages to Gemini content format.
+    """Convert the orchestrator's messages to Gemini content format.
 
-    Gemini uses ``"model"`` instead of ``"assistant"`` and merges system
-    messages into the first user message.
+    Gemini uses ``"model"`` for the assistant and merges system messages
+    into the first user message. Assistant tool calls become
+    ``function_call`` parts; tool results become ``function_response``
+    parts in a user turn (consecutive results share one turn).
     """
     system_parts: list[str] = []
     contents: list[dict[str, Any]] = []
@@ -86,17 +90,40 @@ def _convert_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
             system_parts.append(text)
             continue
 
-        gemini_role = "model" if role == "assistant" else "user"
+        if role == "assistant":
+            parts: list[dict[str, Any]] = []
+            if text:
+                parts.append({"text": text})
+            for tc in msg.get("tool_calls") or []:
+                parts.append({
+                    "function_call": {"name": tc["name"], "args": tc.get("arguments") or {}},
+                })
+            contents.append({"role": "model", "parts": parts or [{"text": "(no content)"}]})
+            continue
+
+        if role == "tool":
+            try:
+                payload = json.loads(text)
+            except (json.JSONDecodeError, TypeError):
+                payload = text
+            if not isinstance(payload, dict):
+                payload = {"result": payload}
+            part = {"function_response": {"name": msg.get("name", ""), "response": payload}}
+            prev = contents[-1] if contents else None
+            if prev is not None and prev["role"] == "user" and all(
+                "function_response" in p for p in prev["parts"]
+            ):
+                prev["parts"].append(part)
+            else:
+                contents.append({"role": "user", "parts": [part]})
+            continue
 
         # Prepend system context to the first user message.
-        if system_parts and gemini_role == "user":
+        if system_parts:
             text = "\n\n".join(system_parts) + "\n\n" + text
             system_parts = []
 
-        contents.append({
-            "role": gemini_role,
-            "parts": [{"text": text}],
-        })
+        contents.append({"role": "user", "parts": [{"text": text or "(empty)"}]})
 
     return contents
 
@@ -124,17 +151,66 @@ def _convert_tools(tools: list[dict[str, Any]]) -> Any:
     return genai.types.Tool(function_declarations=declarations)
 
 
+# Fields google-generativeai's Schema accepts; any other key raises
+# "Unknown field for Schema" when the FunctionDeclaration is built.
+_SCHEMA_FIELDS = (
+    "type", "format", "description", "nullable", "enum", "items", "properties", "required",
+)
+
+_BOUND_NOTES = (
+    ("minimum", ">="), ("exclusiveMinimum", ">"), ("maximum", "<="), ("exclusiveMaximum", "<"),
+    ("minItems", "items >="), ("maxItems", "items <="),
+)
+
+
 def _clean_schema(schema: dict[str, Any]) -> dict[str, Any]:
-    """Remove JSON Schema keys unsupported by Gemini's OpenAPI subset."""
-    cleaned: dict[str, Any] = {}
-    for key, value in schema.items():
-        if key in ("additionalProperties", "$schema"):
+    """Reduce a JSON Schema to the subset Gemini's ``Schema`` accepts.
+
+    ``anyOf [X, null]`` (pydantic's Optional) becomes X with ``nullable``.
+    Numeric bounds and non-string enums, which Gemini cannot express, are
+    appended to the description so the model still sees them; the MCP
+    layer enforces them either way.
+    """
+    s = dict(schema)
+    nullable = False
+    any_of = s.pop("anyOf", None)
+    if isinstance(any_of, list):
+        branches = [b for b in any_of if isinstance(b, dict) and b.get("type") != "null"]
+        nullable = len(branches) < len(any_of)
+        base = branches[0] if branches else {"type": "string"}
+        s = {**base, **s}  # the outer description wins over the branch's
+
+    notes = [f"{label} {s[key]}" for key, label in _BOUND_NOTES if key in s]
+    if "enum" in s and s.get("type") != "string":
+        notes.append("one of " + ", ".join(str(v) for v in s.pop("enum")))
+
+    out: dict[str, Any] = {}
+    for key in _SCHEMA_FIELDS:
+        if key not in s:
             continue
-        if isinstance(value, dict):
-            cleaned[key] = _clean_schema(value)
+        value = s[key]
+        if key == "properties" and isinstance(value, dict):
+            out[key] = {name: _clean_schema(sub) for name, sub in value.items()}
+        elif key == "items":
+            out[key] = _clean_schema(value) if isinstance(value, dict) else {"type": "string"}
         else:
-            cleaned[key] = value
-    return cleaned
+            out[key] = value
+    if out.get("type") == "array" and "items" not in out:
+        out["items"] = {"type": "string"}
+    if nullable:
+        out["nullable"] = True
+    if notes:
+        out["description"] = f"{out.get('description', '')} ({'; '.join(notes)})".strip()
+    return out
+
+
+def _plain(value: Any) -> Any:
+    """Proto containers (MapComposite, RepeatedComposite) to dict/list, recursively."""
+    if isinstance(value, Mapping):
+        return {str(k): _plain(v) for k, v in value.items()}
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
+        return [_plain(v) for v in value]
+    return value
 
 
 def _normalise_response(response: Any) -> dict[str, Any]:
@@ -146,8 +222,8 @@ def _normalise_response(response: Any) -> dict[str, Any]:
     for part in candidate.content.parts:
         if hasattr(part, "function_call") and part.function_call.name:
             fc = part.function_call
-            # Gemini returns arguments as a MapComposite; convert to dict.
-            args = dict(fc.args) if fc.args else {}
+            # Arguments arrive as proto containers, nested ones included.
+            args = _plain(fc.args) if fc.args else {}
             tool_calls.append({
                 "name": fc.name,
                 "arguments": args,

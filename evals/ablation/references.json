@@ -153,6 +153,18 @@
         "error": null
       }
     },
+    "comms_taylor_eirp": {
+      "reference": {
+        "value": 28.79322889319781,
+        "status": null,
+        "error": null
+      },
+      "ignored_reference": {
+        "value": 30.164308848809213,
+        "status": null,
+        "error": null
+      }
+    },
     "radar_scan_90": {
       "reference": null,
       "ignored_reference": null

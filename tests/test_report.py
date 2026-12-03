@@ -11,9 +11,14 @@ from apab.report.build_report import ReportBuilder
 
 @pytest.fixture()
 def run_dir(tmp_path):
-    """Create a fixture run directory with sample artifacts."""
-    run = tmp_path / "test_run"
-    run.mkdir()
+    """A run bundle in the layout Workspace.new_run() creates."""
+    from apab.core.workspace import Workspace
+
+    ws = Workspace(tmp_path / "ws")
+    ws.ensure_dirs()
+    ctx = ws.new_run("test_run")
+    ctx.ensure_dirs()
+    run = ctx.run_dir
 
     # Write manifest
     manifest = {
@@ -23,13 +28,11 @@ def run_dir(tmp_path):
         "geometry_hash": "def456",
         "sweep_hash": "ghi789",
         "solver_version": "edgefem 1.0.0",
-        "artifacts": ["patterns/pattern.json", "plots/cuts.png"],
+        "artifacts": ["artifacts/patterns/pattern.json", "artifacts/plots/cuts.png"],
         "status": "completed",
     }
     (run / "manifest.json").write_text(json.dumps(manifest))
 
-    # Write pattern result
-    (run / "patterns").mkdir()
     pattern = {
         "directivity_dbi": 17.5,
         "sidelobe_level_db": -13.2,
@@ -38,12 +41,14 @@ def run_dir(tmp_path):
             "h_plane_hpbw_deg": 11.2,
         },
     }
-    (run / "patterns" / "pattern.json").write_text(json.dumps(pattern))
+    (ctx.patterns_dir / "pattern.json").write_text(json.dumps(pattern))
 
-    # Write system result
-    (run / "system").mkdir()
     system = {"eirp_dbw": 45.2, "snr_db": 15.3}
-    (run / "system" / "metrics.json").write_text(json.dumps(system))
+    (ctx.system_dir / "metrics.json").write_text(json.dumps(system))
+
+    (ctx.plots_dir / "cuts.png").write_bytes(b"png")
+    # Tools given a bare filename write straight into artifacts/.
+    (ctx.artifacts_dir / "pattern_cuts.png").write_bytes(b"png")
 
     return run
 
@@ -95,3 +100,23 @@ class TestReportBuilder:
         builder = ReportBuilder(run)
         report = builder.build_markdown()
         assert "partial_run" in report
+
+
+class TestRealRunLayout:
+    def test_reads_artifact_subdirectories(self, run_dir):
+        md = ReportBuilder(run_dir).build_markdown()
+        assert "17.50 dBi" in md
+        assert "eirp_dbw: 45.2" in md
+
+    def test_links_plots_in_plots_dir_and_artifacts_root(self, run_dir):
+        md = ReportBuilder(run_dir).build_markdown()
+        assert "(artifacts/plots/cuts.png)" in md
+        assert "(artifacts/pattern_cuts.png)" in md
+
+
+class TestReportFormats:
+    def test_html_is_not_offered(self):
+        from apab.cli import build_parser
+
+        with pytest.raises(SystemExit):
+            build_parser().parse_args(["report", "r1", "--format", "html"])

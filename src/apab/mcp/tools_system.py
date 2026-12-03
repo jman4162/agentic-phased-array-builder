@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BeforeValidator, Field
 
+from apab.core.schemas import TaperName
 from apab.mcp.server import get_mcp
 
 logger = logging.getLogger(__name__)
@@ -223,7 +224,9 @@ async def system_evaluate(
     search_az_extent_deg: SearchAzExtentDeg = None,
     search_el_extent_deg: SearchElExtentDeg = None,
     search_frame_time_ms: SearchFrameTimeMs = None,
-    taper: Annotated[str, Field(description="Taper window name")] = "uniform",
+    taper: Annotated[
+        TaperName, Field(description="Amplitude taper; sets the system model's taper loss")
+    ] = "uniform",
     noise_figure_db: NoiseFigureDb = None,
     requirements: Annotated[
         list[dict[str, Any]] | None,

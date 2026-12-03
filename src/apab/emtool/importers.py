@@ -72,6 +72,47 @@ def _values_to_complex(v1: float, v2: float, data_format: str) -> complex:
         raise ValueError(f"Unknown Touchstone data format: {data_format}")
 
 
+def write_touchstone(
+    filepath: str | Path,
+    freqs_hz: Any,
+    s_matrices: Any,
+    z0: float = 50.0,
+) -> str:
+    """Write S-parameters to a Touchstone v1 file in RI format, frequency in Hz.
+
+    The extension is set to ``.s<N>p`` for the port count. 2-port data is
+    written in the order the format requires (N11 N21 N12 N22), so
+    :func:`import_touchstone` reads it back unchanged. Returns the path
+    written.
+    """
+    mats = [np.atleast_2d(np.asarray(m, dtype=complex)) for m in s_matrices]
+    freqs = [float(f) for f in freqs_hz]
+    if not mats or len(mats) != len(freqs):
+        raise ValueError("need one S-matrix per frequency")
+    n_ports = mats[0].shape[0]
+    if any(m.shape != (n_ports, n_ports) for m in mats):
+        raise ValueError("all S-matrices must be square with the same port count")
+
+    path = Path(filepath).with_suffix(f".s{n_ports}p")
+    lines = [f"! Written by apab ({n_ports}-port)", f"# HZ S RI R {z0:g}"]
+    def pairs(vals: Any) -> str:
+        return " ".join(f"{v.real:.12g} {v.imag:.12g}" for v in vals)
+
+    for f, m in zip(freqs, mats):
+        if n_ports <= 2:
+            order = [m[0, 0], m[1, 0], m[0, 1], m[1, 1]] if n_ports == 2 else [m[0, 0]]
+            lines.append(f"{f:.12g} {pairs(order)}")
+            continue
+        # 3+ ports: one matrix row per line group, at most 4 pairs per line.
+        for row in range(n_ports):
+            for start in range(0, n_ports, 4):
+                chunk = pairs(m[row, start : start + 4])
+                prefix = f"{f:.12g} " if row == 0 and start == 0 else ""
+                lines.append(prefix + chunk)
+    path.write_text("\n".join(lines) + "\n")
+    return str(path)
+
+
 def import_touchstone(filepath: str | Path) -> dict[str, Any]:
     """Parse a Touchstone (.s1p, .s2p, .sNp) file.
 
@@ -150,17 +191,26 @@ def import_touchstone(filepath: str | Path) -> dict[str, Any]:
     for i in range(n_freq):
         offset = i * values_per_point
         freq_hz = all_tokens[offset] * freq_mult
+        if freqs and freq_hz <= freqs[-1]:
+            # Frequencies increase through the network data; a 2-port noise
+            # parameter block starts at the first one that does not.
+            break
         freqs.append(freq_hz)
 
         s_matrix = np.zeros((n_ports, n_ports), dtype=complex)
         data_offset = offset + 1
 
-        for row in range(n_ports):
-            for col in range(n_ports):
-                pair_idx = data_offset + (row * n_ports + col) * 2
-                v1 = all_tokens[pair_idx]
-                v2 = all_tokens[pair_idx + 1]
-                s_matrix[row, col] = _values_to_complex(v1, v2, data_format)
+        for pos in range(n_ports * n_ports):
+            pair_idx = data_offset + pos * 2
+            v1 = all_tokens[pair_idx]
+            v2 = all_tokens[pair_idx + 1]
+            # Touchstone v1 writes 2-port data as N11 N21 N12 N22 (column
+            # order); every other port count is row order.
+            if n_ports == 2:
+                row, col = pos % 2, pos // 2
+            else:
+                row, col = divmod(pos, n_ports)
+            s_matrix[row, col] = _values_to_complex(v1, v2, data_format)
 
         s_params.append(s_matrix)
 

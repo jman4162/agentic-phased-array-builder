@@ -30,16 +30,26 @@ spec = ArraySpec(
 engine = PAMPatternEngine()
 
 # ── Create a synthetic S-matrix (coupling model) ─────────────────────
-# Diagonal = S11, off-diagonal = mutual coupling
-np.random.seed(42)
-s11 = 0.1 * np.exp(1j * np.random.uniform(-np.pi, np.pi, n_elements))
-S = np.diag(s11)
-# Add nearest-neighbor coupling at -20 dB
+# Diagonal: each element's own mismatch (|S11| = 0.1, i.e. -20 dB).
+# Off-diagonal: nearest neighbours on the grid (left/right and up/down) at
+# -20 dB with the phase of a wave crossing one spacing, exp(-j k d).
+# S_ij = S_ji, so the matrix is reciprocal, and its largest singular value
+# stays below 1, so it is passive; coupled_pattern warns otherwise.
+rng = np.random.default_rng(42)
+S = np.diag(0.1 * np.exp(1j * rng.uniform(-np.pi, np.pi, n_elements)))
+
+geom = engine.create_geometry(spec, freq_hz)
+pos = np.column_stack([geom.x, geom.y])
+dist = np.linalg.norm(pos[:, None, :] - pos[None, :, :], axis=-1)
+nearest = dist[dist > 0].min()
+neighbours = (dist > 0) & (dist < 1.01 * nearest)
+
+k = 2 * np.pi * freq_hz / 299_792_458.0
 coupling_level = 0.1  # -20 dB
-for i in range(n_elements):
-    for j in range(n_elements):
-        if i != j and abs(i - j) <= 1:
-            S[i, j] = coupling_level * np.exp(1j * np.random.uniform(-np.pi, np.pi))
+S[neighbours] = coupling_level * np.exp(-1j * k * spec.spacing_m[0])
+
+assert np.allclose(S, S.T), "S must be reciprocal"
+assert np.linalg.norm(S, 2) < 1, "S must be passive"
 
 # ── Coupling analysis ────────────────────────────────────────────────
 excitation = np.ones(n_elements, dtype=complex)
@@ -56,14 +66,14 @@ print(f"Active impedance (mean Re): {np.mean(np.real(z_active)):.1f} Ω")
 print(f"Scan blindness points: {len(blindness)}")
 
 # ── Pattern with coupling ────────────────────────────────────────────
-result_isolated = engine.full_pattern(spec, freq_hz, 0.0, 0.0)
+result_isolated = engine.full_pattern(spec, freq_hz)
 result_coupled = coupled_pattern(
     engine, spec, freq_hz, 0.0, 0.0,
     s_matrix=S,
     excitation=excitation,
 )
 
-print(f"\n--- Pattern comparison ---")
+print("\n--- Pattern comparison ---")
 print(f"Isolated directivity: {result_isolated.directivity_dbi:.2f} dBi")
 print(f"Coupled directivity:  {result_coupled.directivity_dbi:.2f} dBi")
 print(f"Difference:           {result_coupled.directivity_dbi - result_isolated.directivity_dbi:.2f} dB")

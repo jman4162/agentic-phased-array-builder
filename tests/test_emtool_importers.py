@@ -161,3 +161,52 @@ class TestImportFarfieldCSV:
         result = import_farfield_csv(fpath)
         assert result["metadata"]["source"] == "HFSS export"
         assert result["metadata"]["frequency"] == "28 GHz"
+
+
+class TestTouchstoneTwoPortOrder:
+    """Touchstone v1 stores 2-port data as N11 N21 N12 N22 (column-major)."""
+
+    def test_s21_and_s12_land_in_their_matrix_positions(self, tmp_path):
+        from apab.emtool.importers import import_touchstone
+
+        path = tmp_path / "amp.s2p"
+        # S11 = 0.1, S21 = 10 (+20 dB gain), S12 = 0.01 (-40 dB), S22 = 0.2
+        path.write_text("# GHz S MA R 50\n1.0  0.1 0  10 0  0.01 0  0.2 0\n")
+        s = import_touchstone(path)["s_params"][0]
+        assert abs(s[0, 0]) == pytest.approx(0.1)
+        assert abs(s[1, 0]) == pytest.approx(10.0)  # S21
+        assert abs(s[0, 1]) == pytest.approx(0.01)  # S12
+        assert abs(s[1, 1]) == pytest.approx(0.2)
+
+    def test_three_port_stays_row_major(self, tmp_path):
+        from apab.emtool.importers import import_touchstone
+
+        path = tmp_path / "x.s3p"
+        rows = [[11, 12, 13], [21, 22, 23], [31, 32, 33]]
+        body = "\n".join(" ".join(f"{v} 0" for v in row) for row in rows)
+        path.write_text("# GHz S RI R 50\n1.0 " + body + "\n")
+        s = import_touchstone(path)["s_params"][0]
+        assert s[0, 1].real == 12
+        assert s[1, 0].real == 21
+        assert s[2, 1].real == 32
+
+
+class TestTouchstoneNoiseBlock:
+    def test_two_port_noise_parameters_are_not_read_as_s_data(self, tmp_path):
+        # Touchstone v1: a 2-port file may end with noise parameters (freq,
+        # NFmin dB, |Gopt|, angle Gopt, Rn/Z0), starting at the first
+        # frequency not above the last S-parameter frequency.
+        path = tmp_path / "amp.s2p"
+        path.write_text(
+            "# GHz S MA R 50\n"
+            "1.0  0.3 -40  10.0 120  0.02 60  0.4 -30\n"
+            "2.0  0.3 -60   9.0 100  0.02 50  0.4 -40\n"
+            "3.0  0.3 -80   8.0  80  0.02 40  0.4 -50\n"
+            "! noise parameters\n"
+            "1.0  0.8  0.45  60  0.30\n"
+            "2.0  0.9  0.40  80  0.28\n"
+            "3.0  1.0  0.35 100  0.26\n"
+        )
+        result = import_touchstone(path)
+        assert result["freqs"] == pytest.approx([1e9, 2e9, 3e9])
+        assert [abs(s[1, 0]) for s in result["s_params"]] == pytest.approx([10.0, 9.0, 8.0])

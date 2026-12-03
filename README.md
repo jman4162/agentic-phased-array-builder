@@ -11,20 +11,20 @@
 
 LLM-driven phased-array antenna design and analysis via MCP tools.
 
-APAB connects an LLM agent to engineering tools for phased-array antenna design: full-wave unit-cell simulation with mutual coupling (over frequency, scan angle, polarization) propagated into array-level patterns and system-level metrics.
+APAB connects an LLM agent to engineering tools for phased-array antenna design: array patterns from the array factor ([phased-array-modeling](https://pypi.org/project/phased-array-modeling/)), link budgets and trade studies ([phased-array-systems](https://pypi.org/project/phased-array-systems/)), and Touchstone and far-field import from external EM solvers. Mutual coupling enters the pattern from an S-matrix you supply. The EdgeFEM unit-cell tools are experimental, and their results do not yet feed the array pattern.
 
-![apab run: agent computes an 8x8 pattern, evaluates the link, and writes an audited run bundle](docs/assets/demo.svg)
+![Recorded agent session (qwen3.5:9b on Ollama): the agent computes an 8x8 Taylor-tapered pattern, evaluates a 500 m link, and writes an audited run bundle](docs/assets/demo.svg)
 
 ## Features
 
-- **17 MCP tools** — unit-cell simulation (EdgeFEM), array patterns, system-level trades, import/export, plotting
-- **Agent orchestrator** — natural-language design sessions with automatic tool dispatch
-- **Full pipeline** — unit cell → coupling → pattern → system metrics in one run
+- **18 MCP tools**: array patterns, system-level link budgets and trades, Touchstone import, sim-versus-measurement comparison, plotting, and experimental EdgeFEM unit-cell runs
+- **Agent orchestrator**: natural-language design sessions with automatic tool dispatch
+- **Checked against array theory**: directivity, sidelobe level and beamwidth are tested against closed-form results (`tests/test_physics_reference.py`)
 - **Trade studies** — DOE sampling with Pareto extraction for multi-objective optimization
-- **Offline-first** — default Ollama provider runs fully local; remote providers opt-in
-- **Observable** — OpenTelemetry traces for every session, turn, LLM call, and tool call; run bundles with audit log, provenance manifest, and trace.jsonl
-- **Framework-neutral** — same MCP tools drive APAB's own agent, a Strands agent, or a deterministic LangGraph pipeline
-- **Extensible** — plugin entry points for LLM providers, EM adapters, and compute backends
+- **Offline-first**: the default Ollama provider runs fully local; remote providers are configured explicitly
+- **Run bundles**: every agent run writes an audit log and a provenance manifest; OpenTelemetry tracing (sessions, turns, LLM calls, tool calls) is opt-in
+- **Framework-neutral**: the same MCP tools drive APAB's own agent, a Strands agent, or a deterministic LangGraph pipeline
+- **Extensible**: plugin entry points for LLM providers, EM adapters, and compute backends
 
 ## Installation
 
@@ -50,7 +50,9 @@ ollama pull qwen2.5-coder:14b
 
 ### EdgeFEM (optional)
 
-EdgeFEM (full-wave solver) is a C++ extension that requires CMake and Eigen3. Only needed for unit-cell simulation — array pattern and system tools work without it.
+EdgeFEM (full-wave solver) is a C++ extension that requires CMake and Eigen3. Only needed for unit-cell simulation; array pattern and system tools work without it.
+
+The EdgeFEM tools are experimental. EdgeFEM's unit-cell reflection results are not yet validated upstream, and with edgefem 1.0.0 every unit-cell run fails while meshing periodic boundaries ("Could not find matching slave edge"). The tools return that failure as a readable error.
 
 - **macOS:** `brew install cmake eigen`
 - **Ubuntu/Debian:** `sudo apt-get install cmake libeigen3-dev`
@@ -98,6 +100,8 @@ apab report <run_id>
 apab mcp serve
 ```
 
+Tools read and write files only inside the workspace. `apab mcp serve` uses the config's `project.workspace` (relative to the config file), else `$APAB_WORKSPACE`, else a per-user directory (`~/Library/Application Support/apab/workspace` on macOS, `$XDG_DATA_HOME/apab/workspace` on Linux). It prints the path on startup. Copy input files (Touchstone, far-field CSV) into the workspace before asking the agent to import them.
+
 For full-wave unit-cell simulation (requires EdgeFEM), use `--quickstart-fullwave` instead of `--quickstart`.
 
 ## Quick Start — Python API
@@ -112,21 +116,31 @@ spec = ArraySpec(
     steer=ScanPoint(theta_deg=15, phi_deg=0),
 )
 engine = PAMPatternEngine()
-result = engine.full_pattern(spec, freq_hz=28e9, theta0=0, phi0=0)
+result = engine.full_pattern(spec, freq_hz=28e9)   # steers to spec.steer
 print(f"Directivity: {result.directivity_dbi:.2f} dBi")
 print(f"Sidelobe level: {result.sidelobe_level_db:.2f} dB")
 ```
 
-This creates an 8x8 element array with half-wavelength spacing at 28 GHz, computes the full 2-D radiation pattern, and returns directivity and sidelobe level. For a complete workflow including unit-cell simulation, mutual coupling, and link budgets, see `examples/06_full_pipeline_case_study.py`.
+```
+Directivity: 21.88 dBi
+Sidelobe level: -12.80 dB
+```
+
+This is an 8x8 array at 0.467-wavelength spacing (5 mm at 28 GHz), steered 15° off broadside. Directivity assumes isotropic elements radiating into the forward hemisphere, the same convention `system_evaluate` uses; the sidelobe level is the highest sidelobe in visible space (-12.8 dB is the uniform-taper value for N = 8).
 
 See `examples/` for more: coupling analysis, trade studies, agent sessions, and Touchstone import.
 
-## Case Study
+## Case Studies
 
-See `examples/06_full_pipeline_case_study.py` for a complete 28 GHz 5G
-phased-array case study with EdgeFEM FEM simulation, array patterns,
-mutual coupling, link budget, and trade study. A companion paper is in
-`examples/case_study_paper.tex`.
+- `examples/09_xband_beamformer_case_study.py`: an X-band AESA on a
+  4-channel beamformer that drives its front-end modules directly, from
+  receive cascade to detection range. A SysML v2 model and requirement
+  check are in `examples/xband_qpx0252_sysml/`.
+- `examples/06_full_pipeline_case_study.py`: a 28 GHz case study that
+  starts from an EdgeFEM unit cell. It does not run with edgefem 1.0.0
+  (see above). The companion `case_study_paper.tex` and `awpl_letter.tex`
+  report directivity and sidelobe values from apab 0.5.2 and earlier,
+  which were wrong; do not cite them until they are regenerated.
 
 ## Configuration
 
@@ -173,7 +187,7 @@ array:
 ┌─────────────────────────────────────────────────┐
 │  Agent Orchestrator (LLM ↔ tool-calling loop)   │
 ├─────────────────────────────────────────────────┤
-│  MCP Tool Layer (17 tools via FastMCP)          │
+│  MCP Tool Layer (18 tools via FastMCP)          │
 ├─────────────────────────────────────────────────┤
 │  Domain Wrappers (PAM, PAS, EdgeFEM, importers) │
 ├─────────────────────────────────────────────────┤
@@ -184,7 +198,7 @@ array:
 | Layer | Directory | Purpose |
 |-------|-----------|---------|
 | Agent | `src/apab/agent/` | LLM providers, tool dispatch, orchestration |
-| MCP | `src/apab/mcp/` | First-party MCP server with 17 tools |
+| MCP | `src/apab/mcp/` | First-party MCP server with 18 tools |
 | Wrappers | `src/apab/pattern/`, `system/`, `coupling/` | Domain logic bridging tools to libraries |
 | Core | `src/apab/core/` | Config, schemas, workspace management |
 
@@ -192,9 +206,9 @@ array:
 
 | Tool | Description |
 |------|-------------|
-| `edgefem_run_unit_cell` | Run EdgeFEM unit-cell frequency sweep |
-| `edgefem_surface_impedance` | Compute surface impedance at a frequency |
-| `edgefem_export_touchstone` | Export S-params to Touchstone file |
+| `edgefem_run_unit_cell` | EdgeFEM unit-cell sweep: reflection magnitude and phase (experimental) |
+| `edgefem_surface_impedance` | Unit-cell surface impedance at one frequency (experimental) |
+| `edgefem_export_touchstone` | Unit-cell sweep written as a 1-port `.s1p` (experimental) |
 | `pattern_compute` | Compute full 2-D array radiation pattern |
 | `pattern_plot_cuts` | Generate E/H-plane pattern cut plots |
 | `pattern_plot_3d` | Generate 3-D pattern visualization |
@@ -209,13 +223,16 @@ array:
 | `plot_quicklook` | Generate quick-look summary plot |
 | `emtool_list_adapters` | List external EM tool adapters |
 | `emtool_import_results` | Import results from external EM tools |
+| `compare_sim_measured` | Compare simulated and measured \|S_ii\| (RMSE, worst deviation) |
 
 ## Observability
 
-Every `run_to_completion` produces a run bundle: `audit.json` (tool-call
-audit log), `manifest.json` (config hash, dependency versions, status,
-token usage), and, with tracing enabled, `trace.jsonl` (one JSON object
-per OpenTelemetry span). All three share a trace ID.
+Every agent run (`apab run`, `apab design`, `apab optimize`, the LangGraph
+pipeline) produces a run bundle: `audit.json` (that run's tool calls) and
+`manifest.json` (config hash, dependency versions, status, token usage).
+Tracing is off by default; with it enabled (config below, or
+`APAB_OBSERVABILITY=1`), the bundle also gets `trace.jsonl`, one JSON
+object per OpenTelemetry span, sharing the manifest's trace ID.
 
 ```yaml
 observability:
@@ -250,6 +267,7 @@ The MCP tool layer is the stable surface; three frontends drive it:
 | `06_full_pipeline_case_study.py` | Full 28 GHz case study | EdgeFEM |
 | `07_strands_agent.py` | APAB tools in a Strands agent | strands, Ollama |
 | `08_langgraph_golden_pipeline.py` | Checkpointed deterministic pipeline | langgraph |
+| `09_xband_beamformer_case_study.py` | X-band AESA case study (SysML v2 model in `xband_qpx0252_sysml/`) | — |
 
 ## Development
 

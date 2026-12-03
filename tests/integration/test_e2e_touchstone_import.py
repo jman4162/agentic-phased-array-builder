@@ -66,10 +66,10 @@ class TestTouchstoneToReport:
         assert result.directivity_dbi > 0
 
         # 4. Build report
+        # Same layout as Workspace.new_run(): artifacts/<kind>/
         run_dir = tmp_path / "run_001"
-        run_dir.mkdir()
-        (run_dir / "patterns").mkdir()
-        (run_dir / "patterns" / "pattern.json").write_text(
+        (run_dir / "artifacts" / "patterns").mkdir(parents=True)
+        (run_dir / "artifacts" / "patterns" / "pattern.json").write_text(
             json.dumps({
                 "directivity_dbi": result.directivity_dbi,
                 "sidelobe_level_db": result.sidelobe_level_db,

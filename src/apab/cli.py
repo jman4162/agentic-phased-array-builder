@@ -114,7 +114,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_report = subparsers.add_parser("report", help="Generate report from run bundle")
     p_report.add_argument("run_id", help="Run ID to generate report for")
     p_report.add_argument("--config", default="apab.yaml", help="Config file path")
-    p_report.add_argument("--format", choices=["markdown", "html"], default="markdown")
+    p_report.add_argument("--format", choices=["markdown"], default="markdown")
     p_report.set_defaults(func=cmd_report)
 
     # mcp serve

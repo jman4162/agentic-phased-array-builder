@@ -85,15 +85,23 @@ def apab_server_parameters(
     The server runs in a subprocess with the same Python interpreter,
     so it sees the same installed apab and its tools. Observability env
     vars (``TRACEPARENT``, ``APAB_OBSERVABILITY``, ``APAB_TRACE_JSONL``)
-    are forwarded automatically; *env* entries override them. The MCP
-    client merges these on top of its safe default environment.
+    are forwarded automatically, and without *config_path* so is this
+    process's workspace root (``APAB_WORKSPACE``); *env* entries override
+    them. The MCP client merges these on top of its safe default
+    environment.
     """
     from mcp import StdioServerParameters
 
     args = ["-m", "apab.cli", "mcp", "serve", "--transport", "stdio"]
+    merged = _observability_env()
     if config_path is not None:
         args += ["--config", str(config_path)]
-    merged = _observability_env()
+    else:
+        # Without a config the server would fall back to a per-user
+        # directory; give it this process's workspace instead.
+        from apab.core.workspace import output_root
+
+        merged["APAB_WORKSPACE"] = str(output_root())
     if env:
         merged.update(env)
     return StdioServerParameters(

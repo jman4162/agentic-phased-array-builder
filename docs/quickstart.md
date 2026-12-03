@@ -28,7 +28,7 @@ under `llm.model`.
 ## 2. Scaffold a project
 
 ```bash
-apab init --name my_array --quickstart
+apab init --name my_array --dir ./my_array --quickstart
 cd my_array
 ```
 

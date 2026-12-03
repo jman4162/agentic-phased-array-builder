@@ -63,7 +63,7 @@ class OpenAIProvider:
         """Send a chat request to OpenAI and return a normalised response."""
         call_kwargs: dict[str, Any] = {
             "model": self._model,
-            "messages": messages,
+            "messages": to_openai_messages(messages),
         }
         if tools:
             call_kwargs["tools"] = _convert_tools(tools)
@@ -74,6 +74,43 @@ class OpenAIProvider:
 
         self._last_usage = _extract_usage(response, latency, self._model)
         return _normalise_response(response)
+
+
+def to_openai_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Convert the orchestrator's messages to Chat Completions format.
+
+    Assistant tool calls become ``{id, type: "function", function: {name,
+    arguments}}`` with JSON-string arguments, and tool results carry the
+    ``tool_call_id`` of the call they answer.
+    """
+    out: list[dict[str, Any]] = []
+    for msg in messages:
+        role = msg.get("role")
+        if role == "assistant":
+            converted: dict[str, Any] = {"role": "assistant", "content": msg.get("content")}
+            calls = msg.get("tool_calls") or []
+            if calls:
+                converted["tool_calls"] = [
+                    {
+                        "id": tc["id"],
+                        "type": "function",
+                        "function": {
+                            "name": tc["name"],
+                            "arguments": json.dumps(tc.get("arguments") or {}),
+                        },
+                    }
+                    for tc in calls
+                ]
+            out.append(converted)
+        elif role == "tool":
+            out.append({
+                "role": "tool",
+                "tool_call_id": msg.get("tool_call_id"),
+                "content": msg.get("content") or "",
+            })
+        else:
+            out.append({"role": role, "content": msg.get("content") or ""})
+    return out
 
 
 def _convert_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -112,6 +149,7 @@ def _normalise_response(response: Any) -> dict[str, Any]:
                 except (json.JSONDecodeError, TypeError):
                     arguments = {}
             tool_calls.append({
+                "id": getattr(tc, "id", None),
                 "name": tc.function.name,
                 "arguments": arguments if isinstance(arguments, dict) else {},
             })
